@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="vn.tcn.vending" android:versionCode="21" android:versionName="0.3.8">
+    <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="23" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="vn.tcn.vending.motortest.permission.READ_SHELF" />
+    <application android:label="TCN Chọn Nước" android:icon="@drawable/logo_tcn"
+        android:allowBackup="false" android:debuggable="true" android:theme="@style/AppTheme">
+        <activity android:name=".VendingActivity" android:exported="true"
+            android:screenOrientation="portrait" android:theme="@style/MotorTestTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".CashCustomerActivity" android:exported="false" />
+        <activity android:name=".HardwareCashCustomerActivity" android:exported="false" />
+        <activity android:name=".AdminPinActivity" android:exported="false" />
+        <activity android:name=".AdminHomeActivity" android:exported="false" />
+        <activity android:name=".BannerConfigActivity" android:exported="false" />
+        <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.AdminActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.ModuleActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.CashAdminActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.HardwareCashAdminActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.LocalCashAdminActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.InventoryActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.MdbDiscoveryActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.ProductCatalogActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.CashPaymentConfigActivity" android:exported="false" />
+        <activity android:name="vn.tcn.admin.TransactionHistoryActivity" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

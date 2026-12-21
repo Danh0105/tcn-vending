@@ -1,0 +1,20 @@
+[Unit]
+Description=Kido internal QR-MAP bridge for TCN
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/kidoedu/be/be
+ExecStart=/usr/bin/node /opt/tcn-kido-qrmap/server.js
+RuntimeDirectory=tcn-kido-qrmap
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StandardOutput=null
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

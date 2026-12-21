@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="vn.tcn.diagnostic" android:versionCode="10" android:versionName="0.4.5">
+    <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="23" />
+    <application android:name=".DiagnosticApplication" android:label="TCN Chẩn đoán"
+        android:allowBackup="false" android:debuggable="true" android:theme="@style/AppTheme">
+        <activity android:name=".DiagnosticActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".CommonCashDiagnosticsActivity" android:exported="true" />
+        <provider android:name=".LogProvider" android:authorities="vn.tcn.diagnostic.logs"
+            android:exported="false" android:grantUriPermissions="true" />
+    </application>
+    <instrumentation android:name=".DiagnosticInstrumentation"
+        android:targetPackage="vn.tcn.diagnostic" android:label="TCN Diagnostic tests" />
+</manifest>

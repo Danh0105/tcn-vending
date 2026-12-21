@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="vn.tcn.vending" android:versionCode="6" android:versionName="1.1.2">
+    <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="23" />
+    <permission android:name="vn.tcn.vending.motortest.permission.READ_SHELF"
+        android:protectionLevel="signature" />
+    <application android:label="TCN Thử Motor" android:allowBackup="false"
+        android:theme="@style/MotorTestTheme">
+        <activity android:name="vn.tcn.vending.MotorTestActivity" android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name="vn.tcn.vending.SlotSetupActivity" android:exported="false"
+            android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" />
+        <provider android:name="vn.tcn.vending.ShelfLayoutProvider" android:exported="true"
+            android:authorities="vn.tcn.vending.motortest.shelf"
+            android:readPermission="vn.tcn.vending.motortest.permission.READ_SHELF"
+            android:writePermission="vn.tcn.vending.motortest.permission.READ_SHELF" />
+    </application>
+</manifest>

@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCN Chọn Nước — Điều khiển từ xa</title>
+<style>
+  :root {
+    --ink: #102838;
+    --muted: #5b7482;
+    --teal: #006c62;
+    --teal-dark: #00504a;
+    --pale: #e6f3f0;
+    --border: #d7e4ea;
+    --bg: #f4f7f8;
+    --white: #ffffff;
+    --danger: #c23b3b;
+    --warn: #b5791a;
+    --gray: #8a97a0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  header {
+    background: var(--ink);
+    color: var(--white);
+    padding: 18px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .sub { font-size: 12px; color: #9fb4bf; margin-top: 2px; }
+  #logoutBtn {
+    background: transparent;
+    border: 1px solid #3a5362;
+    color: #cfe0e6;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  #logoutBtn:hover { background: #1c3b4b; }
+
+  main { max-width: 760px; margin: 0 auto; padding: 20px; }
+
+  .card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 18px;
+  }
+
+  /* --- Login --- */
+  #loginCard { max-width: 380px; margin: 60px auto; }
+  #loginCard h2 { margin-top: 0; font-size: 18px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+  input[type=text], input[type=password] {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--ink);
+  }
+  input:focus { outline: 2px solid var(--teal); outline-offset: 1px; }
+  .primary {
+    margin-top: 18px;
+    width: 100%;
+    background: var(--teal);
+    color: var(--white);
+    border: none;
+    padding: 11px 0;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .primary:hover { background: var(--teal-dark); }
+  .error { color: var(--danger); font-size: 13px; margin-top: 10px; min-height: 16px; }
+
+  /* --- Slot grid --- */
+  h3 { font-size: 14px; color: var(--muted); margin: 0 0 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  #slotGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 8px;
+  }
+  .slot-btn {
+    background: var(--pale);
+    border: 1px solid #c5dfda;
+    color: var(--teal-dark);
+    border-radius: 10px;
+    padding: 14px 0;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .slot-btn:hover { background: #d7ece6; }
+  .slot-btn:disabled { opacity: .5; cursor: default; }
+  .slot-btn.busy { background: var(--teal); color: var(--white); }
+
+  /* --- History --- */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .pill {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--white);
+  }
+  .pill.pending, .pill.dispatched { background: var(--warn); }
+  .pill.SUCCESS { background: var(--teal); }
+  .pill.FAILED, .pill.ERROR { background: var(--danger); }
+  .pill.TIMEOUT, .pill.UNKNOWN { background: var(--gray); }
+  .empty-row td { color: var(--muted); text-align: center; padding: 18px 0; }
+
+  .device-row { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
+  .device-row input { max-width: 220px; }
+  .device-row button {
+    border: 1px solid var(--border);
+    background: var(--white);
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<div id="loginCard" class="card">
+  <h2>Điều khiển từ xa</h2>
+  <label for="deviceIdInput">Mã thiết bị</label>
+  <input type="text" id="deviceIdInput" value="inbox310-1">
+  <label for="tokenInput">Token truy cập</label>
+  <input type="password" id="tokenInput" placeholder="Dán token API vào đây">
+  <button class="primary" id="connectBtn">Kết nối</button>
+  <div class="error" id="loginError"></div>
+</div>
+
+<div id="app" style="display:none">
+  <header>
+    <div>
+      <h1>TCN Chọn Nước</h1>
+      <div class="sub" id="deviceLabel">Điều khiển từ xa</div>
+    </div>
+    <button id="logoutBtn">Đăng xuất</button>
+  </header>
+  <main>
+    <section class="card" aria-labelledby="inventoryTitle">
+      <h3 id="inventoryTitle">Trạng thái khay</h3>
+      <button id="inventoryRefresh" type="button">Đọc lại trạng thái khay</button>
+      <p id="inventoryStatus" role="status"></p>
+      <p id="inventoryCounts"></p>
+      <details>
+        <summary>Chi tiết từng khay</summary>
+        <table>
+          <thead><tr><th>Khay</th><th>Phần cứng</th><th>Tồn kho bo báo</th><th>Cấu hình bán</th><th>Xác minh gần nhất</th></tr></thead>
+          <tbody id="inventoryRows"></tbody>
+        </table>
+      </details>
+    </section>
+    <div class="card">
+      <h3>Chọn khay để quay thử</h3>
+      <div id="slotGrid"></div>
+    </div>
+    <div class="card">
+      <h3>Lịch sử lệnh</h3>
+      <table>
+        <thead>
+          <tr><th>Giờ</th><th>Khay</th><th>Trạng thái</th><th>Kết quả</th></tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr class="empty-row"><td colspan="4">Chưa có lệnh nào</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <section class="card" aria-labelledby="cashTitle">
+      <h3 id="cashTitle">Hộp tiền · Mô phỏng</h3>
+      <p id="cashStatus" role="status"></p>
+      <div id="cashControls" hidden>
+        <p id="cashTotals"></p>
+        <p id="cashCurrent"></p>
+        <form id="cashClose">
+          <label for="cashCount">Số tiền kiểm đếm (₫)</label>
+          <input id="cashCount" type="number" min="0" step="1" required>
+          <button type="submit">Chốt ca</button>
+        </form>
+        <form id="cashReview" hidden>
+          <label for="cashReviewNote">Ghi chú đối soát</label>
+          <input id="cashReviewNote" maxlength="300" required>
+          <button type="submit">Lưu đối soát</button>
+        </form>
+        <h4>Lịch sử giao dịch tiền mặt</h4>
+        <ul id="cashHistory"></ul>
+        <h4>Lịch sử chốt ca</h4>
+        <ul id="cashShifts"></ul>
+      </div>
+    </section>
+    <section class="card" aria-labelledby="hardwareCashTitle">
+      <h3 id="hardwareCashTitle">Giám sát hộp tiền thật</h3>
+      <button id="loadHardwareCash">Làm mới dữ liệu phần cứng</button>
+      <label for="hardwareAdminToken">Token đối soát tiền mặt</label>
+      <input id="hardwareAdminToken" type="password" autocomplete="off">
+      <p id="hardwareCashStatus" role="status"></p>
+      <div id="hardwareCashControls" hidden>
+        <p id="hardwareCashTotals"></p>
+        <form id="hardwareAttest" hidden>
+          <label for="hardwareEvent">Quan sát cần đối soát</label>
+          <select id="hardwareEvent"></select>
+          <label for="hardwareDecision">Kết quả quan sát vật lý</label>
+          <select id="hardwareDecision">
+            <option>ESCROW</option><option>STACKED</option><option>REJECTED</option>
+            <option>FAULT</option><option>REPLAY</option><option>RECONCILED</option><option>DELIVERED</option>
+          </select>
+          <label for="hardwareReference">Mã biên bản và bằng chứng</label>
+          <input id="hardwareReference" maxlength="300" required>
+          <label for="hardwareAmount">Giá trị VND đã xác minh</label>
+          <input id="hardwareAmount" type="number" min="0" step="1">
+          <label for="hardwareNotes">Mã quan sát đã stack, phân cách bằng dấu phẩy</label>
+          <input id="hardwareNotes">
+          <button type="submit">Ghi đối soát</button>
+        </form>
+        <form id="hardwareClose">
+          <label for="hardwareCount">Tiền kiểm đếm (₫)</label>
+          <input id="hardwareCount" type="number" min="0" step="1" required>
+          <button type="submit">Chốt ca đối soát</button>
+        </form>
+        <h4>Quan sát gần đây</h4><ul id="hardwareEvents"></ul>
+        <h4>Nhật ký đã xác nhận</h4><ul id="hardwareJournal"></ul>
+        <h4>Lịch sử chốt ca</h4><ul id="hardwareShifts"></ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  var POLL_MS = 3000;
+  var pollTimer = null;
+
+  var loginCard = document.getElementById('loginCard');
+  var app = document.getElementById('app');
+  var deviceIdInput = document.getElementById('deviceIdInput');
+  var tokenInput = document.getElementById('tokenInput');
+  var loginError = document.getElementById('loginError');
+  var deviceLabel = document.getElementById('deviceLabel');
+  var slotGrid = document.getElementById('slotGrid');
+  var historyBody = document.getElementById('historyBody');
+  var cashStatus = document.getElementById('cashStatus');
+  var cashControls = document.getElementById('cashControls');
+  var cashClose = document.getElementById('cashClose');
+  var cashReview = document.getElementById('cashReview');
+  var cashData;
+  var cashBusy = false;
+  var cashRefreshing = false;
+  var cashVersion = 0;
+  var cashPending;
+  var hardwareStatus = document.getElementById('hardwareCashStatus');
+  var hardwareControls = document.getElementById('hardwareCashControls');
+  var hardwareAttest = document.getElementById('hardwareAttest');
+  var hardwareClose = document.getElementById('hardwareClose');
+  var hardwareEvent = document.getElementById('hardwareEvent');
+  var hardwareBusy = false;
+  var hardwarePending;
+  var hardwareScope = 0;
+
+  function getAuth() {
+    var raw = sessionStorage.getItem('tcnRemoteAuth');
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  function setAuth(auth) {
+    sessionStorage.setItem('tcnRemoteAuth', JSON.stringify(auth));
+  }
+
+  function clearAuth() {
+    sessionStorage.removeItem('tcnRemoteAuth');
+  }
+
+  function api(path, options) {
+    var auth = getAuth();
+    options = options || {};
+    options.headers = Object.assign({ 'Authorization': 'Bearer ' + auth.token }, options.headers || {});
+    return fetch('/api/devices/' + encodeURIComponent(auth.deviceId) + path, options).then(function (res) {
+      if (res.status === 401) throw new Error('unauthorized');
+      return res.json().then(function (body) { return { status: res.status, body: body }; });
+    });
+  }
+
+  function buildSlotGrid(slots) {
+    var existing = {};
+    Array.from(slotGrid.children).forEach(function (button) { existing[button.dataset.slot] = button; });
+    slots.filter(function (row) { return row.saleConfigured; }).forEach(function (row) {
+      var slot = row.slot;
+      var btn = existing[slot];
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.className = 'slot-btn';
+        btn.textContent = slot;
+        btn.dataset.slot = slot;
+        btn.addEventListener('click', function () { sendVend(slot, btn); });
+        slotGrid.appendChild(btn);
+      }
+      btn.dataset.selectable = String(row.selectable);
+      btn.disabled = !row.selectable || btn.classList.contains('busy');
+      delete existing[slot];
+    });
+    Object.keys(existing).forEach(function (slot) { existing[slot].remove(); });
+  }
+
+  function sendVend(slot, btn) {
+    btn.disabled = true;
+    btn.classList.add('busy');
+    api('/vend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slot: slot })
+    }).then(function () {
+      refreshHistory();
+    }).catch(function () {
+      loginError.textContent = 'Không gửi được lệnh — kiểm tra kết nối.';
+    }).then(function () {
+      setTimeout(function () { btn.disabled = btn.dataset.selectable !== 'true'; btn.classList.remove('busy'); }, 2000);
+    });
+  }
+
+  function statusLabel(cmd) {
+    if (cmd.status !== 'done') return '<span class="pill ' + cmd.status + '">' + cmd.status + '</span>';
+    return '<span class="pill ' + cmd.result + '">' + cmd.result + '</span>';
+  }
+
+  function refreshHistory() {
+    api('').then(function (res) {
+      var commands = (res.body.commands || []).slice().reverse().slice(0, 15);
+      if (commands.length === 0) {
+        historyBody.innerHTML = '<tr class="empty-row"><td colspan="4">Chưa có lệnh nào</td></tr>';
+        return;
+      }
+      historyBody.innerHTML = commands.map(function (cmd) {
+        var time = new Date(cmd.createdAt).toLocaleTimeString('vi-VN');
+        var result = cmd.status === 'done' ? statusLabel(cmd) : '<span class="pill ' + cmd.status + '">' + cmd.status + '</span>';
+        return '<tr><td>' + time + '</td><td>Khay ' + cmd.slot + '</td><td>' + result + '</td><td>' +
+               (cmd.status === 'done' ? (cmd.result || '') : '—') + '</td></tr>';
+      }).join('');
+    }).catch(function () { /* transient poll failure, ignore */ });
+  }
+
+  function startPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    refreshHistory();
+    refreshCash();
+    refreshInventory();
+    pollTimer = setInterval(function () { refreshHistory(); refreshCash(); refreshInventory(); }, POLL_MS);
+  }
+
+  var inventoryRefresh = document.getElementById('inventoryRefresh');
+  var inventoryStatus = document.getElementById('inventoryStatus');
+  var inventoryRequestPending = false;
+  var inventoryPollPending = false;
+  var inventoryScope = 0;
+  var refreshLabels = { QUEUED: 'Đang chờ thiết bị', RUNNING: 'Thiết bị đang đọc trạng thái khay',
+    COMPLETE: 'Đã đọc đủ các khay trong cấu hình bán', PARTIAL: 'Chỉ nhận được một phần dữ liệu. Các khay khác giữ ngày xác minh trước.',
+    TIMEOUT: 'Hết thời gian chờ RX 25. Dữ liệu đã xác minh vẫn được giữ.',
+    IO_ERROR: 'Đọc UART gặp lỗi. Dữ liệu đã xác minh vẫn được giữ.', EXPIRED: 'Yêu cầu đọc đã hết hạn' };
+  var hardwareLabels = { WORKING: 'Hoạt động', FAULT: 'Lỗi', UNAVAILABLE: 'Bo không hỗ trợ', UNKNOWN: 'Chưa xác minh' };
+
+  function refreshInventory() {
+    if (inventoryPollPending) return;
+    var scope = inventoryScope;
+    inventoryPollPending = true;
+    api('/inventory').then(function (res) {
+      if (scope !== inventoryScope) return;
+      if (res.status !== 200) throw new Error('inventory unavailable');
+      var data = res.body;
+      var c = data.counts;
+      var state = data.refresh && data.refresh.state;
+      inventoryStatus.textContent = refreshLabels[state] || (data.lastCapture ? 'Đã có dữ liệu bo' : 'Chưa có dữ liệu bo');
+      inventoryRefresh.disabled = inventoryRequestPending || state === 'QUEUED' || state === 'RUNNING';
+      document.getElementById('inventoryCounts').textContent =
+        'Đã xác minh ' + c.verified + ' · Hoạt động ' + c.working + ' · Lỗi ' + c.fault +
+        ' · Chưa xác minh ' + c.unverified + ' · Hết hàng ' + c.outOfStock +
+        ' · Khóa bán do ngoài cấu hình ' + c.saleLocked + ' · Cần xác minh lại ' + c.stale +
+        ' · Cho phép chọn ' + c.selectable;
+      var body = document.getElementById('inventoryRows');
+      body.replaceChildren();
+      data.slots.forEach(function (row) {
+        var tr = body.insertRow();
+        var quantity = row.quantity == null ? '—' : String(row.quantity);
+        var verified = row.verifiedAt ? new Date(row.verifiedAt).toLocaleString('vi-VN') : '—';
+        [row.slot, hardwareLabels[row.hardwareState] + (row.workStatus != null ? ' (' + row.workStatus + ')' : ''),
+          quantity, row.saleConfigured ? 'Có' : 'Ngoài cấu hình',
+          verified + (row.stale ? ' · Cần xác minh lại' : '')].forEach(function (value) { tr.insertCell().textContent = value; });
+      });
+      buildSlotGrid(data.slots);
+    }).catch(function () {
+      if (scope === inventoryScope) inventoryStatus.textContent = 'Không tải được trạng thái khay.';
+    }).then(function () {
+      if (scope === inventoryScope) inventoryPollPending = false;
+    });
+  }
+
+  inventoryRefresh.addEventListener('click', function () {
+    var scope = inventoryScope;
+    inventoryRequestPending = true;
+    inventoryRefresh.disabled = true;
+    api('/inventory/refresh', { method: 'POST' }).then(function (res) {
+      if (scope !== inventoryScope) return;
+      if (res.status !== 202) throw new Error('refresh unavailable');
+      inventoryStatus.textContent = 'Đã gửi yêu cầu đọc cho thiết bị.';
+    }).catch(function () {
+      if (scope === inventoryScope) inventoryStatus.textContent = 'Không gửi được yêu cầu đọc.';
+    }).then(function () {
+      if (scope !== inventoryScope) return;
+      inventoryRequestPending = false;
+      inventoryRefresh.disabled = false;
+      refreshInventory();
+    });
+  });
+
+  function vnd(value) { return Number(value).toLocaleString('vi-VN') + ' ₫'; }
+
+  function cashList(id, entries, describe) {
+    var list = document.getElementById(id);
+    list.replaceChildren();
+    entries.forEach(function (entry) {
+      var item = document.createElement('li');
+      item.textContent = describe(entry);
+      list.appendChild(item);
+    });
+    if (!entries.length) list.textContent = 'Chưa có bản ghi';
+  }
+
+  function renderCash(data) {
+    cashData = data;
+    cashControls.hidden = false;
+    document.getElementById('cashTotals').textContent =
+      'Vào hộp trong ca ' + vnd(data.shift.stacked) + ' · Doanh thu đã hoàn tất ' + vnd(data.shift.sold);
+    var tx = data.current;
+    document.getElementById('cashCurrent').textContent = tx ?
+      'Khay ' + tx.slot + ' · Đang giữ ' + vnd(tx.escrow ? tx.escrow.amount : 0) + ' · Đã vào hộp ' + vnd(tx.stacked) :
+      'Máy đang rảnh';
+    cashClose.querySelector('button').disabled = Boolean(tx);
+    cashReview.hidden = !tx || !(tx.state === 'REVIEW' || tx.state === 'VENDING' ||
+      (tx.state === 'ACCEPTING' && !tx.escrow && tx.stacked > 0));
+    cashList('cashHistory', data.history, function (entry) {
+      return new Date(entry.finishedAt).toLocaleString('vi-VN') + ' · Khay ' + entry.slot + ' · ' +
+        vnd(entry.stacked) + ' · ' + entry.state + (entry.reconciliation ? ' · ' + entry.reconciliation : '');
+    });
+    cashList('cashShifts', data.shifts, function (entry) {
+      return new Date(entry.closedAt).toLocaleString('vi-VN') + ' · Sổ ' + vnd(entry.stacked) +
+        ' · Kiểm đếm ' + vnd(entry.counted) + ' · Chênh lệch ' + vnd(entry.difference);
+    });
+  }
+
+  function refreshCash() {
+    if (cashBusy || cashRefreshing || !getAuth()) return;
+    var auth = getAuth();
+    var version = cashVersion;
+    cashRefreshing = true;
+    api('/cash').then(function (res) {
+      if (version !== cashVersion || !getAuth() || getAuth().deviceId !== auth.deviceId) return;
+      if (res.status === 200) renderCash(res.body);
+      else {
+        cashControls.hidden = true;
+        cashStatus.textContent = res.body.error || 'Không đọc được sổ tiền mặt.';
+      }
+    }).catch(function () {
+      if (version === cashVersion) cashStatus.textContent = 'Không kết nối được sổ tiền mặt.';
+    }).finally(function () { cashRefreshing = false; });
+  }
+
+  function cashAction(action, fields) {
+    if (cashBusy) return;
+    var body = Object.assign({ action: action }, fields);
+    var signature = JSON.stringify(body);
+    if (!cashPending || cashPending.signature !== signature) {
+      var bytes = crypto.getRandomValues(new Uint8Array(16));
+      body.operationId = Array.from(bytes, function (value) { return value.toString(16).padStart(2, '0'); }).join('');
+      cashPending = { signature: signature, body: body };
+    }
+    cashBusy = true;
+    var version = ++cashVersion;
+    api('/cash/actions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cashPending.body) }).then(function (res) {
+      if (version !== cashVersion) return;
+      if (res.status < 500) cashPending = null;
+      cashStatus.textContent = res.status === 200 ? 'Đã lưu.' : (res.body.error || 'Không thực hiện được.');
+      if (res.status === 200) {
+        cashClose.reset();
+        cashReview.reset();
+        renderCash(res.body);
+      }
+    }).catch(function () {
+      if (version === cashVersion) cashStatus.textContent = 'Mất kết nối. Bấm lại với cùng nội dung để gửi lại thao tác.';
+    }).finally(function () { cashBusy = false; });
+  }
+
+  cashClose.addEventListener('submit', function (event) {
+    event.preventDefault();
+    cashAction('close', { counted: Number(document.getElementById('cashCount').value) });
+  });
+
+  cashReview.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (!cashData || !cashData.current) return;
+    cashAction('reconcile', { transactionId: cashData.current.id, note: document.getElementById('cashReviewNote').value });
+  });
+
+  function renderHardware(data) {
+    hardwareControls.hidden = false;
+    var balance = data.balanceConflict ? 'có snapshot mâu thuẫn'
+      : data.balance === null ? 'chưa quan sát' : data.balance + ' đơn vị bo';
+    if (data.balanceAt && !data.balanceFresh) balance += ' (dữ liệu cũ)';
+    hardwareStatus.textContent = 'CASH TEST · Bộ nhận CBA9 chưa xác minh · Số dư bo báo ' + balance +
+      ' · ' + (data.reviewRequired ? 'REVIEW_REQUIRED' : 'Chỉ quan sát') +
+      ' · Tổng nạp, số dư phần mềm và chênh lệch chưa xác minh';
+    if (data.validatorInfo) hardwareStatus.textContent += ' · RX22 Decimal ' + data.validatorInfo.decimalPoint +
+      ' · Scale ' + data.validatorInfo.scaleFactor;
+    document.getElementById('hardwareCashTotals').textContent =
+      'Đã xác nhận vào hộp ' + vnd(data.shift.stacked) + ' · Đã giao hàng ' + vnd(data.shift.delivered) +
+      ' · Số tờ theo mệnh giá ' + JSON.stringify(data.shift.denominations) + ' · Cần đối soát ' + data.pending +
+      ' quan sát, chưa xác minh tổng VND';
+    hardwareAttest.hidden = !data.reviews.length;
+    hardwareClose.querySelector('button').disabled = data.pending > 0;
+    hardwareEvent.replaceChildren();
+    data.reviews.forEach(function (entry) {
+      hardwareEvent.appendChild(new Option(entry.kind + ' · ' + new Date(entry.at).toLocaleString('vi-VN'), entry.id));
+    });
+    cashList('hardwareEvents', data.history, function (entry) {
+      return new Date(entry.at).toLocaleString('vi-VN') + ' · ' + entry.kind +
+        (['1', '2', '3', '4', '5'].includes(entry.code) ? ' · ' + entry.wire : '');
+    });
+    cashList('hardwareJournal', data.journal, function (entry) {
+      return entry.state + ' · ' + entry.reference + ' · ' + entry.observationId +
+        (entry.amount === null ? '' : ' · ' + vnd(entry.amount));
+    });
+    cashList('hardwareShifts', data.shifts, function (entry) {
+      return new Date(entry.at).toLocaleString('vi-VN') + ' · Kiểm đếm ' + vnd(entry.counted) +
+        ' · Chênh lệch ' + vnd(entry.difference);
+    });
+  }
+
+  function loadHardware(action, fields) {
+    if (hardwareBusy || !getAuth()) return;
+    var scope = hardwareScope;
+    hardwareBusy = true;
+    var options;
+    if (action) {
+      var body = Object.assign({ action: action }, fields);
+      var signature = JSON.stringify(body);
+      if (!hardwarePending || hardwarePending.signature !== signature) {
+        body.operationId = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (value) {
+          return value.toString(16).padStart(2, '0');
+        }).join('');
+        hardwarePending = { signature: signature, body: body };
+      }
+      options = { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(hardwarePending.body) };
+      var cashAdminToken = document.getElementById('hardwareAdminToken').value.trim();
+      if (cashAdminToken) options.headers.Authorization = 'Bearer ' + cashAdminToken;
+    }
+    api('/cash-hardware' + (action ? '/actions' : ''), options).then(function (res) {
+      if (scope !== hardwareScope) return;
+      if (action && res.status < 500) hardwarePending = null;
+      if (res.status === 200) {
+        if (action) {
+          hardwareAttest.reset();
+          hardwareClose.reset();
+        }
+        renderHardware(res.body);
+      } else {
+        hardwareStatus.textContent = res.body.error || 'Không đọc được dữ liệu.';
+      }
+    }).catch(function () {
+      if (scope === hardwareScope) hardwareStatus.textContent = 'Lỗi kết nối. Thử lại với cùng nội dung.';
+    }).finally(function () { hardwareBusy = false; });
+  }
+
+  document.getElementById('loadHardwareCash').addEventListener('click', function () { loadHardware(); });
+  hardwareClose.addEventListener('submit', function (event) {
+    event.preventDefault();
+    loadHardware('close', { counted: Number(document.getElementById('hardwareCount').value) });
+  });
+  hardwareAttest.addEventListener('submit', function (event) {
+    event.preventDefault();
+    loadHardware('attest', {
+      observationId: hardwareEvent.value,
+      state: document.getElementById('hardwareDecision').value,
+      reference: document.getElementById('hardwareReference').value,
+      amount: Number(document.getElementById('hardwareAmount').value),
+      notes: document.getElementById('hardwareNotes').value.split(',').map(function (entry) { return entry.trim(); }).filter(Boolean)
+    });
+  });
+
+  function showApp(auth) {
+    loginCard.style.display = 'none';
+    app.style.display = '';
+    deviceLabel.textContent = 'Thiết bị: ' + auth.deviceId;
+    buildSlotGrid([]);
+    startPolling();
+  }
+
+  document.getElementById('connectBtn').addEventListener('click', function () {
+    var deviceId = deviceIdInput.value.trim();
+    var token = tokenInput.value.trim();
+    loginError.textContent = '';
+    if (!deviceId || !token) {
+      loginError.textContent = 'Nhập đủ mã thiết bị và token.';
+      return;
+    }
+    setAuth({ deviceId: deviceId, token: token });
+    fetch('/api/devices/' + encodeURIComponent(deviceId), { headers: { 'Authorization': 'Bearer ' + token } })
+      .then(function (res) {
+        if (res.status === 401) {
+          clearAuth();
+          loginError.textContent = 'Token không đúng.';
+          return;
+        }
+        showApp({ deviceId: deviceId, token: token });
+      })
+      .catch(function () { loginError.textContent = 'Không kết nối được tới máy chủ.'; });
+  });
+
+  document.getElementById('logoutBtn').addEventListener('click', function () {
+    clearAuth();
+    document.getElementById('hardwareAdminToken').value = '';
+    cashVersion++;
+    cashPending = null;
+    cashData = null;
+    cashControls.hidden = true;
+    hardwareScope++;
+    hardwarePending = null;
+    hardwareControls.hidden = true;
+    hardwareStatus.textContent = '';
+    inventoryScope++;
+    inventoryPollPending = false;
+    inventoryRequestPending = false;
+    inventoryRefresh.disabled = false;
+    inventoryStatus.textContent = '';
+    if (pollTimer) clearInterval(pollTimer);
+    app.style.display = 'none';
+    loginCard.style.display = '';
+    tokenInput.value = '';
+  });
+
+  var existing = getAuth();
+  if (existing) showApp(existing);
+})();
+</script>
+</body>
+</html>

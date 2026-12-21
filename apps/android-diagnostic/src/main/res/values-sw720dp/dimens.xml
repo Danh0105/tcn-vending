@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="ui_unit">1.55dp</dimen>
+    <dimen name="header_inset">31dp</dimen>
+    <dimen name="header_title">39sp</dimen>
+    <dimen name="header_badge">20sp</dimen>
+    <dimen name="nav_inset">12dp</dimen>
+    <dimen name="page_inset">25dp</dimen>
+</resources>

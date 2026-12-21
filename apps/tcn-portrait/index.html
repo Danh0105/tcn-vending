@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>TCN · Màn hình dọc</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="design.js" defer></script>
+  <script src="preview.js" defer></script>
+</head>
+<body>
+  <header class="toolbar" aria-label="Điều khiển bản xem trước">
+    <button id="back" type="button" aria-label="Quay lại màn hình trước" title="Quay lại màn hình trước" disabled>←</button>
+    <span class="preview-label">TCN <span>Bản xem trước</span></span>
+    <select id="profile" aria-label="Chọn máy hoặc luồng lắp đặt"></select>
+    <select id="screen" aria-label="Chọn màn hình"></select>
+    <button id="fullscreen" type="button" aria-label="Toàn màn hình" title="Toàn màn hình">⛶</button>
+  </header>
+  <main id="viewport">
+    <div id="device">
+      <article id="stage" aria-label="Màn hình máy bán hàng"></article>
+    </div>
+  </main>
+  <dialog id="message" aria-labelledby="message-title">
+    <h2 id="message-title"></h2>
+    <p id="message-body"></p>
+    <form method="dialog"><button autofocus>Đóng</button></form>
+  </dialog>
+</body>
+</html>

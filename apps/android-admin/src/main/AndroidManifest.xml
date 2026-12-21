@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="vn.tcn.admin" android:versionCode="10" android:versionName="0.2.8">
+    <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="23" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <permission android:name="vn.tcn.admin.permission.READ_CATALOG" android:protectionLevel="normal" />
+    <permission android:name="vn.tcn.admin.permission.WRITE_TRANSACTIONS" android:protectionLevel="normal" />
+    <application android:label="TCN Quản trị"
+        android:allowBackup="false" android:debuggable="true" android:theme="@style/AppTheme">
+        <activity android:name=".AdminActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ModuleActivity" android:exported="false" />
+        <activity android:name=".CashAdminActivity" android:exported="false" />
+        <activity android:name=".HardwareCashAdminActivity" android:exported="false" />
+        <activity android:name=".LocalCashAdminActivity" android:exported="false" />
+        <activity android:name=".InventoryActivity" android:exported="false" />
+        <activity android:name=".MdbDiscoveryActivity" android:exported="false" />
+        <activity android:name=".ProductCatalogActivity" android:exported="false" />
+        <activity android:name=".CashPaymentConfigActivity" android:exported="false" />
+        <activity android:name=".TransactionHistoryActivity" android:exported="false" />
+        <receiver android:name=".BackupExportReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="vn.tcn.admin.action.EXPORT_BACKUP" />
+            </intent-filter>
+        </receiver>
+        <provider android:name=".ProductProvider" android:authorities="vn.tcn.admin.products" android:exported="true"
+            android:readPermission="vn.tcn.admin.permission.READ_CATALOG">
+            <path-permission android:pathPrefix="/transaction"
+                android:readPermission="vn.tcn.admin.permission.WRITE_TRANSACTIONS"
+                android:writePermission="vn.tcn.admin.permission.WRITE_TRANSACTIONS" />
+        </provider>
+    </application>
+</manifest>

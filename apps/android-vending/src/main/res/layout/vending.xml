@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="#F2F5F7">
+    <View android:layout_width="match_parent" android:layout_height="4dp" android:background="#5BD2BB" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:background="#142735" android:padding="20dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <Button android:id="@+id/shop_back" android:layout_width="48dp" android:layout_height="46dp"
+                android:minWidth="0dp" android:text="‹" android:textSize="30sp"
+                android:textColor="#9EE7D6" android:contentDescription="Quay lại" />
+            <ImageView android:id="@+id/shop_logo" android:layout_width="40dp" android:layout_height="40dp"
+                android:layout_marginLeft="6dp" android:src="@drawable/logo_tcn" android:scaleType="fitCenter"
+                android:contentDescription="Logo" />
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginLeft="10dp" android:text="Máy bán hàng"
+                android:textSize="32sp" android:textStyle="bold" android:textColor="#FFFFFF" />
+        </LinearLayout>
+        <TextView android:id="@+id/status_badge" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:text="Đang tải danh sách khay…" android:textSize="16sp" android:textColor="#B6C9D2" />
+        <TextView android:id="@+id/cash_observation" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:visibility="gone"
+            android:textSize="15sp" android:textColor="#9EE7D6" />
+    </LinearLayout>
+    <ScrollView android:id="@+id/page_scroll" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="20dp">
+            <vn.tcn.vending.ShopArtwork android:id="@+id/shop_artwork"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:contentDescription="Mát lạnh mỗi ngày. Nước giải khát và đồ ăn nhẹ." />
+            <ImageView android:id="@+id/shop_banner" android:layout_width="match_parent"
+                android:layout_height="180dp" android:scaleType="centerCrop" android:visibility="gone"
+                android:contentDescription="Banner quảng cáo" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="18dp" android:text="Chọn sản phẩm" android:textColor="#162936"
+                android:textSize="24sp" android:textStyle="bold" />
+            <LinearLayout android:id="@+id/page" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" />
+        </LinearLayout>
+    </ScrollView>
+    <LinearLayout android:id="@+id/payment_panel" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:background="#FFFFFF" android:visibility="gone"
+        android:paddingLeft="20dp" android:paddingRight="20dp" android:paddingTop="10dp" android:paddingBottom="4dp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingLeft="20dp" android:paddingRight="20dp"
+        android:paddingTop="8dp" android:paddingBottom="8dp">
+        <Button android:id="@+id/shop_checkout" android:layout_width="match_parent" android:layout_height="56dp"
+            android:textStyle="bold" android:textSize="18sp" android:textAllCaps="false" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="#FFFFFF" android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingLeft="20dp" android:paddingRight="20dp">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="INBOX310 / TCN" android:textSize="14sp" android:textColor="#526977" />
+        <Button android:id="@+id/cash_hardware" android:layout_width="wrap_content"
+            android:layout_height="48dp" android:textAllCaps="false" android:text="Tiền mặt trên máy" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="#EFF4F7">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:background="#006C62"
+        android:paddingLeft="@dimen/header_inset" android:paddingRight="@dimen/header_inset"
+        android:paddingTop="@dimen/header_inset" android:paddingBottom="@dimen/page_inset">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="TCN Quản trị" android:textSize="@dimen/header_title" android:textStyle="bold"
+            android:textColor="#FFFFFF" />
+        <TextView android:id="@+id/status_badge" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="5dp"
+            android:text="" android:textSize="@dimen/header_badge" android:textColor="#CFEDE7" />
+        <EditText android:id="@+id/search_box" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="12dp"
+            android:hint="Tìm chức năng theo mã hoặc tên, ví dụ A-05 hoặc giá"
+            android:textColorHint="#8FBDB5" android:textColor="#FFFFFF" android:textSize="15sp"
+            android:background="#00554D" android:padding="10dp" android:singleLine="true"
+            android:inputType="text" android:imeOptions="actionSearch" />
+    </LinearLayout>
+    <ScrollView android:id="@+id/page_scroll" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:id="@+id/page" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" android:padding="@dimen/page_inset" />
+    </ScrollView>
+</LinearLayout>

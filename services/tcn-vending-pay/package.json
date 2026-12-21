@@ -1,0 +1,15 @@
+{
+  "name": "tcn-vending-pay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Isolated VietinBank VietQR payment backend for TCN Vending (INBOX310). Does not touch Kido's database, files or process.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.2",
+    "express": "^4.19.2",
+    "qrcode": "^1.5.4"
+  }
+}
