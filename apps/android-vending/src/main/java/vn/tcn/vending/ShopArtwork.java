@@ -25,7 +25,8 @@ public final class ShopArtwork extends View {
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
-        setMeasuredDimension(width, Math.round(width * 293f / 648f));
+        setMeasuredDimension(resolveSize(width, widthSpec),
+                resolveSize(Math.round(width * 293f / 648f), heightSpec));
     }
 
     @Override protected void onDraw(Canvas canvas) {

@@ -1,0 +1,28 @@
+[Unit]
+Description=TCN vending device and admin synchronization
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/tcn-vending-sync
+ExecStart=/usr/bin/node /var/www/tcn-vending-sync/server.js
+Restart=on-failure
+RestartSec=5
+DynamicUser=true
+StateDirectory=tcn-vending-sync
+StateDirectoryMode=0700
+LoadCredential=registry:/var/www/tcn-vending-pay/data/devices.json
+LoadCredential=tls-key:/var/www/tcn-vending-pay/tls/key.pem
+LoadCredential=tls-cert:/var/www/tcn-vending-pay/tls/cert.pem
+LoadCredential=admin-password:/var/www/tcn-vending-sync/config/admin-password
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

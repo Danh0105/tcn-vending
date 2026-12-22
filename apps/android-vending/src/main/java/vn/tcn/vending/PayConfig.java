@@ -28,6 +28,14 @@ final class PayConfig {
     }
 
     static synchronized HttpsURLConnection open(String path) throws Exception {
+        return openAt(BASE_URL, path);
+    }
+
+    static synchronized HttpsURLConnection openManagement(String path) throws Exception {
+        return openAt("https://160.250.132.143:8444", path);
+    }
+
+    private static HttpsURLConnection openAt(String origin, String path) throws Exception {
         if (context == null) throw new IOException("Payment device unavailable");
         InputStream input = context.openFileInput("payment-device-token");
         String token;
@@ -54,7 +62,7 @@ final class PayConfig {
             ssl.init(null, trust.getTrustManagers(), null);
             tls = new Tls12SocketFactory(ssl.getSocketFactory());
         }
-        HttpsURLConnection conn = (HttpsURLConnection) new URL(BASE_URL + path).openConnection();
+        HttpsURLConnection conn = (HttpsURLConnection) new URL(origin + path).openConnection();
         conn.setSSLSocketFactory(tls);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestProperty("X-Device-Id", DEVICE_ID);

@@ -43,12 +43,23 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     private static final int MUTED = 0xFF526977;
     private static final int TEAL = 0xFF087E72;
     private static final int PALE = 0xFFD9F2EC;
+    private static final int KIDO_BLUE = 0xFF1755E7;
     private static final int WHITE = 0xFFFFFFFF;
     private static final int OUT_BORDER = 0xFFD8E3E8;
 
     private LinearLayout page;
     private TextView statusBadge;
+    private final Runnable balanceRefresh = new Runnable() {
+        @Override public void run() {
+            if (destroyed || !foreground) return;
+            ((TextView) findViewById(R.id.cash_observation)).setText(boardBalanceText(realCash.snapshot()));
+            main.postDelayed(this, 1000);
+        }
+    };
     private Button checkout;
+    private boolean canteenSelected;
+    private CanteenWebPanel canteenWeb;
+    private ManagementSync managementSync;
     private SlotInventory inventory;
     private ShelfLayout shelf;
     private String encodedShelf;
@@ -127,6 +138,13 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         setupAdminGesture(findViewById(R.id.shop_logo));
         paymentPanel = (LinearLayout) findViewById(R.id.payment_panel);
         checkout = (Button) findViewById(R.id.shop_checkout);
+        findViewById(R.id.tab_machine).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showTab(false); }
+        });
+        findViewById(R.id.tab_canteen).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showTab(true); }
+        });
+        updateTabs();
         checkout.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 if (!vending && ready(selectedSlot) && paymentSatisfied(selectedSlot)) vendSlot(selectedSlot);
@@ -151,10 +169,35 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         remotePoller = new RemoteVendPoller(this);
         remotePoller.start();
         publishInventory("SYNC", null, 0);
+        managementSync = new ManagementSync(this, new ManagementSync.Host() {
+            @Override public boolean canApplyCatalog() {
+                return foreground && !isBusy() && selectedSlot == 0 && activeTransactionId == null
+                        && qrOrderId == null && !disableUnconfirmed;
+            }
+            @Override public void catalogChanged() {
+                catalog = ProductCatalogClient.readAll(VendingActivity.this);
+                imageCache.clear();
+                renderSlots();
+                refreshCheckout();
+            }
+            @Override public org.json.JSONObject boardSummary() throws Exception {
+                org.json.JSONObject result = new org.json.JSONObject();
+                result.put("firmware", inventory == null ? org.json.JSONObject.NULL : inventory.firmware);
+                RealCashPaymentAdapter.Snapshot cash = realCash.snapshot();
+                result.put("boardBalance", cash.balance == null ? org.json.JSONObject.NULL
+                        : new org.json.JSONObject().put("amount", cash.balance.toPlainString())
+                        .put("fresh", cash.balanceFresh).put("reviewRequired", cash.reviewRequired));
+                return result;
+            }
+        });
+        managementSync.start();
     }
 
     @Override protected void onDestroy() {
         destroyed = true;
+        if (managementSync != null) managementSync.stop();
+        if (canteenWeb != null) canteenWeb.destroy();
+        main.removeCallbacks(balanceRefresh);
         dismissQrDialog();
         main.removeCallbacks(idleRefresh);
         main.removeCallbacks(qrPollTick);
@@ -167,6 +210,8 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     @Override protected void onPause() {
         super.onPause();
         foreground = false;
+        if (canteenWeb != null) canteenWeb.pause();
+        main.removeCallbacks(balanceRefresh);
         if (liveSession != null) liveSession.cancel();
         dismissQrDialog();
         main.removeCallbacks(qrPollTick);
@@ -178,6 +223,9 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         super.onResume();
         boardHost = new java.lang.ref.WeakReference<VendingActivity>(this);
         foreground = true;
+        if (canteenSelected && canteenWeb != null) canteenWeb.resume();
+        main.removeCallbacks(balanceRefresh);
+        main.post(balanceRefresh);
         scheduleQrPoll();
         catalog = ProductCatalogClient.readAll(this);
         flags = ProductCatalogClient.readConfig(this);
@@ -221,13 +269,54 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     }
 
     @Override public void onBackPressed() {
+        if (canteenSelected) {
+            if (canteenWeb == null || !canteenWeb.goBack()) showTab(false);
+            return;
+        }
         if (liveSession != null) { stopLiveListen(); return; }
         if (isBusy()) return;
         if (selectedSlot != 0) clearSelection();
     }
 
     @Override public boolean isBusy() {
-        return probingBoard || vending || inventoryReading || creatingQrOrder || claimingQrOrder || liveSession != null;
+        return canteenSelected || probingBoard || vending || inventoryReading || creatingQrOrder || claimingQrOrder || liveSession != null;
+    }
+
+    private void showTab(boolean canteen) {
+        if (canteen == canteenSelected) return;
+        if (canteen && (isBusy() || activeTransactionId != null || qrOrderId != null
+                || mockReceived != 0 || disableUnconfirmed)) {
+            Toast.makeText(this, "Hoàn tất hoặc dừng phiên thanh toán trên máy trước khi đổi tab.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (canteen) {
+            clearSelection();
+            ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(page.getWindowToken(), 0);
+        }
+        canteenSelected = canteen;
+        updateTabs();
+        if (canteen) {
+            if (canteenWeb == null) canteenWeb = new CanteenWebPanel(this,
+                    (LinearLayout) findViewById(R.id.canteen_content));
+            canteenWeb.resume();
+        } else {
+            if (canteenWeb != null) canteenWeb.pause();
+            refreshCheckout();
+        }
+    }
+
+    private void updateTabs() {
+        findViewById(R.id.machine_content).setVisibility(canteenSelected ? View.GONE : View.VISIBLE);
+        findViewById(R.id.canteen_content).setVisibility(canteenSelected ? View.VISIBLE : View.GONE);
+        int[] ids = { R.id.tab_machine, R.id.tab_canteen };
+        for (int i = 0; i < ids.length; i++) {
+            boolean active = (i == 1) == canteenSelected;
+            Button tab = (Button) findViewById(ids[i]);
+            tab.setSelected(active);
+            tab.setTextColor(active ? WHITE : KIDO_BLUE);
+            tab.setBackground(shape(active ? KIDO_BLUE : WHITE, active ? KIDO_BLUE : OUT_BORDER));
+        }
     }
 
     @Override public void readInventory(final String refreshId) {
@@ -352,13 +441,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
                     RealCashPaymentAdapter.Snapshot snapshot = realCash.observe(observation);
                     if (snapshot.balance == null && !snapshot.reviewRequired) return;
                     TextView credit = (TextView) findViewById(R.id.cash_observation);
-                    String display = "Common · Số dư bo báo: "
-                            + (snapshot.balance == null ? "chưa quan sát" : snapshot.balance.toPlainString());
-                    if (snapshot.balanceConflict) display = "Common · Số dư bo báo mâu thuẫn";
-                    else if (snapshot.balance != null && !snapshot.balanceFresh) display += " · Dữ liệu cũ";
-                    if (snapshot.lastDenomination != null) display += " · Tờ gần nhất " + snapshot.lastDenomination.toPlainString();
-                    if (snapshot.reviewRequired) display += " · Cần đối soát";
-                    credit.setText(display);
+                    credit.setText(boardBalanceText(snapshot));
                     credit.setVisibility(View.VISIBLE);
                 }
                 @Override public void onCashInfo(CommonCashResponse info) {
@@ -377,6 +460,22 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
             renderError();
         }
         refreshCheckout();
+    }
+
+    private String boardBalanceText(RealCashPaymentAdapter.Snapshot snapshot) {
+        if (snapshot.balanceConflict) return "Số dư bo · Mâu thuẫn\nCần đối soát";
+        String amount = "Chưa nhận";
+        if (snapshot.balance != null) {
+            java.math.BigDecimal converted = toVnd(snapshot.balance);
+            if (converted == null) amount = snapshot.balance.toPlainString() + " đơn vị";
+            else try { amount = vnd(converted.longValueExact()); }
+            catch (ArithmeticException invalid) { amount = converted.toPlainString() + " đ"; }
+        }
+        String display = "Số dư bo · " + amount;
+        if (snapshot.balance != null && !snapshot.balanceFresh) display += "\nDữ liệu cũ";
+        if (snapshot.lastDenomination != null) display += "\nTờ gần nhất " + snapshot.lastDenomination.toPlainString();
+        if (snapshot.reviewRequired) display += "\nCần đối soát";
+        return display;
     }
 
     private void renderError() {
@@ -534,11 +633,12 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     }
 
     private void refreshCheckout() {
+        Product product = catalog.get(selectedSlot);
         boolean paid = paymentSatisfied(selectedSlot);
-        boolean enabled = !isBusy() && ready(selectedSlot) && paid;
+        boolean enabled = product != null && !isBusy() && ready(selectedSlot) && paid;
         checkout.setEnabled(enabled);
         checkout.setText(inventoryReading ? "Đang đọc trạng thái khay…" : vending ? "Đang xuất hàng…"
-                : !ready(selectedSlot) ? "Chọn một sản phẩm để tiếp tục"
+                : product == null || !ready(selectedSlot) ? "Chọn một sản phẩm"
                 : !paid ? "Thanh toán tiền mặt trước khi xuất hàng"
                 : "Xuất hàng · Khay " + selectedSlot);
         checkout.setTextColor(enabled ? WHITE : MUTED);

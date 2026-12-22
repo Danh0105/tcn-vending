@@ -1,5 +1,12 @@
 # Trạng thái triển khai TCN Vending
 
+## INBOX310 · 22/12/2026
+
+- Android 0.3.12 trên `192.168.1.59` giữ lưới khay cũ ở tab Máy bán hàng.
+  [Tab Căn tin](KIDO-CANTEEN-CUSTOMER-UI.md) còn lỗi HTTPS trên Android 4.2.2.
+- [Đồng bộ web quản lý](INBOX310-ADMIN-SYNC.md) đã xác nhận 2 sản phẩm, 17 giao dịch
+  và biên nhận cập nhật khay 1 với giá trị giữ nguyên. Tiền mặt vẫn ở chế độ bảo trì.
+
 ## INBOX310 · 19/12/2026
 
 Người vận hành xác nhận [hộp tiền CBA9](CBA9-HARDWARE.md) hoạt động bình thường trên bo mạch chính mới. IP hiện tại của INBOX310 là `192.168.1.218`. Các kết quả kiểm tra bên dưới được ghi nhận trước khi thay bo.

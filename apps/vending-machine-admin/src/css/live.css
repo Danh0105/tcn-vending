@@ -1,0 +1,10 @@
+.live-layout { min-height: 100vh; }
+.live-brand { padding: 28px 22px; color: white; font-size: 19px; font-weight: 750; letter-spacing: .5px; }
+.live-brand small { display: block; font-weight: 400; font-size: 13px; opacity: .65; margin-top: 8px; }
+.live-header { background: white; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.live-content { padding: 28px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.live-page-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.live-page-title h2 { margin: 0 0 6px; }
+.live-login, .live-loading { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #eef3fa; }
+.live-login > .ant-card { width: min(440px, 100%); }
+@media (max-width: 700px) { .live-content { padding: 16px; } .live-header { padding: 0 16px; } .live-page-title h2 { font-size: 24px; } }

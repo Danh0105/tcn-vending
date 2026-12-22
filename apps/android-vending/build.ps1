@@ -6,6 +6,8 @@ param(
     [string]$BuildToolsVersion = '36.0.0',
     [string]$Platform = 'android-36',
     [string]$NdkRoot = $env:ANDROID_NDK_HOME,
+    [string]$PrebuiltSerialLibrary,
+    [string]$PlatformJar,
     [switch]$LocalMotorTest,
     [switch]$EmulatorX86,
     [switch]$Cba9Trial
@@ -15,6 +17,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $sdkTools = Join-Path $SdkRoot "build-tools/$BuildToolsVersion"
 $androidJar = Join-Path $SdkRoot "platforms/$Platform/android.jar"
+if ($PlatformJar) { $androidJar = (Resolve-Path -LiteralPath $PlatformJar).Path }
 $module = Join-Path $PSScriptRoot 'src/main'
 $out = Join-Path $repoRoot 'build/android-vending'
 $sdkJar = Join-Path $repoRoot 'build/tcn-protocol.jar'
@@ -67,7 +70,21 @@ foreach ($tool in 'aapt2.exe','d8.bat','zipalign.exe','apksigner.bat') {
     }
 }
 if (-not (Test-Path -LiteralPath $androidJar)) { throw "Missing platform JAR: $androidJar" }
-if (-not (Test-Path -LiteralPath $clang)) { throw "Install Android NDK r23c or pass -NdkRoot. Missing: $clang" }
+if ($PrebuiltSerialLibrary) {
+    if ($EmulatorX86) { throw 'Prebuilt serial library is only supported for ARM device builds.' }
+    $PrebuiltSerialLibrary = (Resolve-Path -LiteralPath $PrebuiltSerialLibrary).Path
+    $nativeBytes = [IO.File]::ReadAllBytes($PrebuiltSerialLibrary)
+    if ($nativeBytes.Length -lt 20 -or $nativeBytes[0] -ne 127 -or
+        $nativeBytes[1] -ne 69 -or $nativeBytes[2] -ne 76 -or $nativeBytes[3] -ne 70 -or
+        $nativeBytes[4] -ne 1 -or $nativeBytes[5] -ne 1 -or
+        $nativeBytes[16] -ne 3 -or $nativeBytes[17] -ne 0 -or
+        $nativeBytes[18] -ne 40 -or $nativeBytes[19] -ne 0) {
+        throw 'Expected an ELF32 little-endian ARM shared library from a trusted device APK.'
+    }
+    Write-Output "Reusing serial library SHA256: $((Get-FileHash -LiteralPath $PrebuiltSerialLibrary -Algorithm SHA256).Hash)"
+} elseif (-not (Test-Path -LiteralPath $clang)) {
+    throw "Install Android NDK r23c or pass -NdkRoot. Missing: $clang"
+}
 if (-not (Test-Path -LiteralPath $debugKey)) {
     Invoke-BuildTool 'keytool' @('-genkeypair','-keystore',$debugKey,'-storetype','JKS',
         '-storepass','android','-keypass','android','-alias',$alias,'-keyalg','RSA','-keysize','2048',
@@ -82,8 +99,12 @@ Push-Location $work
 try {
     New-Item -ItemType Directory 'generated','classes' | Out-Null
     $nativeFlags = @("--target=$nativeTarget",'-std=c11','-O2','-Wall','-Wextra','-Werror')
-    Invoke-BuildTool $clang ($nativeFlags + @('-fPIC','-shared','-Wl,-soname,libtcn_vend_serial.so',
-        '-Wl,--no-undefined',"$module/c/serial_jni.c",'-llog','-o','libtcn_vend_serial.so'))
+    if ($PrebuiltSerialLibrary) {
+        Copy-Item -LiteralPath $PrebuiltSerialLibrary -Destination 'libtcn_vend_serial.so'
+    } else {
+        Invoke-BuildTool $clang ($nativeFlags + @('-fPIC','-shared','-Wl,-soname,libtcn_vend_serial.so',
+            '-Wl,--no-undefined',"$module/c/serial_jni.c",'-llog','-o','libtcn_vend_serial.so'))
+    }
     Invoke-BuildTool (Join-Path $sdkTools 'aapt2.exe') @('compile','--dir',"$module/res",'-o','resources.zip')
     $adminModule = "$repoRoot/apps/android-admin/src/main"
     New-Item -ItemType Directory 'admin-res/layout' -Force | Out-Null
