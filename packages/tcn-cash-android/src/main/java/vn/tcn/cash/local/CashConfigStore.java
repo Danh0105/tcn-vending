@@ -5,7 +5,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
-/** Cash-method configuration: MOCK is safe-by-default, LIVE is locked until explicitly armed. */
+/** Payment preferences. Hardware sessions still verify the board before accepting bills. */
 public final class CashConfigStore {
     public static final String MOCK_ENABLED = "mock_enabled";
     public static final String LIVE_ENABLED = "live_enabled";
@@ -19,12 +19,15 @@ public final class CashConfigStore {
     }
 
     public boolean mockEnabled() {
-        return getBoolean(MOCK_ENABLED, true);
+        return getBoolean(MOCK_ENABLED, false);
     }
 
     public boolean liveEnabled() {
-        return getBoolean(LIVE_ENABLED, false);
+        return getBoolean(LIVE_ENABLED, true);
     }
+
+    public boolean qrEnabled() { return getBoolean("qr_enabled", true); }
+    public void setQrEnabled(boolean enabled) { setBoolean("qr_enabled", enabled); }
 
     public void setMockEnabled(boolean value) {
         setBoolean(MOCK_ENABLED, value);

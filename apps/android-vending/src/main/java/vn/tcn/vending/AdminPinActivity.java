@@ -17,7 +17,7 @@ import android.widget.TextView;
 public final class AdminPinActivity extends Activity {
     private static final int INK = 0xFF102838;
     private static final int MUTED = 0xFF405867;
-    private static final int PRIMARY = 0xFF003D99;
+    private static final int PRIMARY = 0xFF087E72;
     private static final int ERROR = 0xFFB91C1C;
     private static final int WHITE = 0xFFFFFFFF;
 
@@ -35,7 +35,7 @@ public final class AdminPinActivity extends Activity {
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER);
-        page.setBackgroundColor(WHITE);
+        page.setBackgroundColor(0xFFF1F5F8);
         int pad = dp(24);
         page.setPadding(pad, pad, pad, pad);
         setContentView(page);
@@ -49,7 +49,11 @@ public final class AdminPinActivity extends Activity {
 
     private void render() {
         page.removeAllViews();
-        TextView title = text(settingUp ? "Thiết lập PIN quản lý" : "Nhập PIN quản lý", 24, INK, true);
+        TextView brand = text("KIDO   /   INBOX310", 16, PRIMARY, true);
+        brand.setGravity(Gravity.CENTER);
+        brand.setPadding(0, 0, 0, dp(16));
+        page.addView(brand);
+        TextView title = text(settingUp ? "Thiết lập PIN quản lý" : "Đăng nhập quản trị", 30, INK, true);
         title.setGravity(Gravity.CENTER);
         page.addView(title);
 
@@ -64,7 +68,7 @@ public final class AdminPinActivity extends Activity {
             back.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) { finish(); }
             });
-            LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(260), -2);
+            LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(340), dp(58));
             backParams.topMargin = dp(20);
             page.addView(back, backParams);
             return;
@@ -86,7 +90,7 @@ public final class AdminPinActivity extends Activity {
         submit.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { submit(); }
         });
-        LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(dp(260), -2);
+        LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(dp(340), dp(58));
         submitParams.topMargin = dp(16);
         page.addView(submit, submitParams);
 
@@ -94,7 +98,7 @@ public final class AdminPinActivity extends Activity {
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { finish(); }
         });
-        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(260), -2);
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(340), dp(58));
         backParams.topMargin = dp(10);
         page.addView(back, backParams);
     }
@@ -141,7 +145,7 @@ public final class AdminPinActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams fieldParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(260), -2);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(340), dp(58));
         params.topMargin = dp(20);
         return params;
     }
@@ -150,7 +154,11 @@ public final class AdminPinActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setTextColor(WHITE);
-        button.setBackgroundColor(PRIMARY);
+        button.setAllCaps(false);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(label.startsWith("Về") ? INK : PRIMARY);
+        button.setBackground(bg);
         return button;
     }
 

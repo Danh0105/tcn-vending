@@ -139,6 +139,65 @@ final class VendController {
         return session;
     }
 
+    interface IdleResult { void finished(boolean zeroAndOff); }
+    void readIdleBalance(final IdleResult finished) {
+        worker.post(new Runnable() {
+            @Override public void run() {
+                boolean verified = false;
+                try {
+                    if (!transport.isOpen()) transport.openSerial();
+                    StreamingParser decoder = new StreamingParser();
+                    verified = readIdleValue(decoder, Commands.Query.BALANCE)
+                            && readIdleValue(decoder, Commands.Query.BILL_TYPE_ENABLE)
+                            && readIdleValue(decoder, Commands.Query.COIN_TYPE_ENABLE)
+                            && decoder.rejectedFrames() == 0 && !decoder.hasPartialFrame();
+                } catch (IOException e) {
+                    Log.w(TAG, "Idle balance: " + e.getMessage());
+                } finally {
+                    final boolean ok = verified;
+                    main.post(new Runnable() {
+                        @Override public void run() { finished.finished(ok); }
+                    });
+                }
+            }
+        });
+    }
+
+    private boolean readIdleValue(StreamingParser decoder, Commands.Query query) throws IOException {
+        transport.writeSerial(Commands.query(query).bytes());
+        byte[] buffer = new byte[NativeSerialTransport.MAX_IO];
+        long deadline = now() + 1500;
+        while (now() < deadline) {
+            int size = transport.readSerial(buffer, READ_TIMEOUT_MS);
+            if (size <= 0) continue;
+            boolean matched = false;
+            boolean conflict = false;
+            for (Frame frame : decoder.feed(java.util.Arrays.copyOf(buffer, size))) {
+                Response r = Response.decode(frame);
+                observeCash(r);
+                if (r.code.matches("[1-4]|6|27|28") || r.kind == Response.Kind.OFFLINE_SELECTION) conflict = true;
+                if (r.kind == Response.Kind.BALANCE) {
+                    CashPaymentAdapter.Observation cash = CashPaymentAdapter.decode(r);
+                    if (cash == null || cash.balance == null || cash.balance.signum() != 0) conflict = true;
+                }
+                if (query == Commands.Query.BALANCE && r.kind == Response.Kind.BALANCE
+                        && CashPaymentAdapter.decode(r) != null) {
+                    Log.i(TAG, "Idle RX5 balance=" + r.field(1));
+                    matched = true;
+                } else if (query.parameter > 0 && r.kind == Response.Kind.CONFIG_INFO
+                        && Integer.toString(query.parameter).equals(r.field(1))) {
+                    if (frame.fields.size() != 3 || !"0".equals(r.field(2))) conflict = true;
+                    Log.i(TAG, "Idle O" + query.parameter + "=" + r.field(2));
+                    matched = true;
+                }
+            }
+            if (conflict) return false;
+            if (matched) return true;
+        }
+        Log.w(TAG, "Idle timeout " + query);
+        return false;
+    }
+
     void readInventory(final Set<Integer> configuredSlots, final InventoryCallback callback) {
         worker.post(new Runnable() {
             @Override public void run() {

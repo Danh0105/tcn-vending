@@ -36,7 +36,37 @@ import vn.tcn.cash.local.Product;
 public final class VendingActivity extends Activity implements RemoteVendPoller.SlotVendor {
     // CBA9 is connected via the TCN mainboard (MDB). Android uses Common only.
     private static final boolean CASH_PAYMENTS_SUSPENDED = false;
+    private boolean switchingToQr;
+    private boolean readingIdle;
+    private boolean inputsVerified;
+    private boolean paymentBoardReady() {
+        RealCashPaymentAdapter.Snapshot credit = realCash.snapshot();
+        return inputsVerified && credit.balanceFresh && credit.balance.signum() == 0 && !credit.balanceConflict;
+    }
+    private long nextBalanceRead;
+    private boolean qrEnabled;
     private int autoArmSlot;
+
+    static String adminBalance() {
+        VendingActivity host = boardHost == null ? null : boardHost.get();
+        return host == null ? "Số dư bo · Chưa nhận" : host.boardBalanceText(host.realCash.snapshot());
+    }
+
+    private void readBalanceIfIdle() {
+        if (controller == null || readingIdle || selectedSlot != 0 || isBusy() || activeTransactionId != null
+                || qrOrderId != null || android.os.SystemClock.elapsedRealtime() < nextBalanceRead
+                || getSharedPreferences("p98",0).getBoolean("pending",false)) return;
+        readingIdle = true;
+        controller.readIdleBalance(new VendController.IdleResult() {
+            @Override public void finished(boolean zeroAndOff) {
+                if (destroyed) return;
+                inputsVerified = zeroAndOff;
+                readingIdle = false;
+                nextBalanceRead = android.os.SystemClock.elapsedRealtime() + 15000;
+            }
+        });
+
+    }
     private long liveChangeDue;
     private long liveLimit;
     private static final int INK = 0xFF162936;
@@ -52,6 +82,8 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     private final Runnable balanceRefresh = new Runnable() {
         @Override public void run() {
             if (destroyed || !foreground) return;
+            readBalanceIfIdle();
+            ((TextView) findViewById(R.id.cash_observation)).setVisibility(View.VISIBLE);
             ((TextView) findViewById(R.id.cash_observation)).setText(boardBalanceText(realCash.snapshot()));
             main.postDelayed(this, 1000);
         }
@@ -210,6 +242,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     @Override protected void onPause() {
         super.onPause();
         foreground = false;
+        switchingToQr = false;
         if (canteenWeb != null) canteenWeb.pause();
         main.removeCallbacks(balanceRefresh);
         if (liveSession != null) liveSession.cancel();
@@ -223,6 +256,8 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         super.onResume();
         boardHost = new java.lang.ref.WeakReference<VendingActivity>(this);
         foreground = true;
+        qrEnabled = new vn.tcn.cash.local.CashConfigStore(this).qrEnabled();
+        nextBalanceRead = 0;
         if (canteenSelected && canteenWeb != null) canteenWeb.resume();
         main.removeCallbacks(balanceRefresh);
         main.post(balanceRefresh);
@@ -233,6 +268,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         renderBanner();
         main.removeCallbacks(idleRefresh);
         main.postDelayed(idleRefresh, 10000);
+        if (qrOrderId != null || creatingQrOrder || claimingQrOrder) renderPaymentPanel();
         if (inventory == null || isBusy()) return;
         String current = readShelf();
         boolean shelfChanged = !(encodedShelf == null ? current == null : encodedShelf.equals(current));
@@ -464,7 +500,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
 
     private String boardBalanceText(RealCashPaymentAdapter.Snapshot snapshot) {
         if (snapshot.balanceConflict) return "Số dư bo · Mâu thuẫn\nCần đối soát";
-        String amount = "Chưa nhận";
+        String amount = "Chờ bo phản hồi";
         if (snapshot.balance != null) {
             java.math.BigDecimal converted = toVnd(snapshot.balance);
             if (converted == null) amount = snapshot.balance.toPlainString() + " đơn vị";
@@ -596,6 +632,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     }
 
     private void clearSelection() {
+        nextBalanceRead = 0;
         select(0, null);
     }
 
@@ -605,7 +642,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
             selectedTile.setBackground(shape(WHITE, OUT_BORDER));
             selectedTile.setSelected(false);
         }
-        if (slot != selectedSlot || slot == 0) autoArmSlot = slot;
+        if (slot != selectedSlot || slot == 0) autoArmSlot = paymentBoardReady() ? slot : 0;
         selectedSlot = slot;
         selectedTile = tile;
         if (tile != null) {
@@ -620,7 +657,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     // One automatic arm per selection: after a timeout or stop the customer re-arms with the button,
     // so a walked-away customer never leaves CBA9 re-enabling itself every 120 s.
     private void maybeAutoArm() {
-        if (autoArmSlot == 0 || autoArmSlot != selectedSlot || liveSession != null || mockReceived != 0
+        if (!paymentBoardReady() || autoArmSlot == 0 || autoArmSlot != selectedSlot || liveSession != null || mockReceived != 0
                 || activeTransactionId != null || disableUnconfirmed) return;
         autoArmSlot = 0;
         startLiveListen(false);
@@ -647,7 +684,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
 
     private void vendSlot(final int slot) {
         if(getSharedPreferences("p98",0).getBoolean("pending",false)) return;
-        if (isBusy() || !ready(slot) || !paymentSatisfied(slot)) return;
+        if (isBusy() || !ready(slot) || !paymentSatisfied(slot) || catalog.get(slot) == null) return;
         vending = true;
         refreshCheckout();
         final String transactionId = activeTransactionId;
@@ -735,7 +772,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     private void renderPaymentPanel() {
         paymentPanel.removeAllViews();
         final Product product = selectedSlot == 0 ? null : catalog.get(selectedSlot);
-        if (CASH_PAYMENTS_SUSPENDED) {
+        if (creatingQrOrder || qrOrderId != null || claimingQrOrder) {
             paymentPanel.setVisibility(View.GONE);
             if (!foreground || destroyed || product == null || !ready(selectedSlot) || activeTransactionId != null) {
                 dismissQrDialog();
@@ -744,6 +781,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
             }
             return;
         }
+        dismissQrDialog();
         if (product == null || !product.sellable() || !ready(selectedSlot)) {
             paymentPanel.setVisibility(View.GONE);
             return;
@@ -760,6 +798,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
             paymentPanel.addView(text(message, 15, liveReady && !stopping ? TEAL : INK, true));
             if (liveReady && !stopping) paymentPanel.addView(text(
                     "Đang nhận tiền cho khay " + selectedSlot + ". Không bấm bàn phím khay.", 14, TEAL, true));
+            if (!stopping && !checkingCash && qrEnabled && !flags.unresolvedReview) addQrButton();
             if (!stopping && !checkingCash) paymentPanel.addView(button("Dừng và kiểm tra nếu máy trả lại tờ tiền",
                     new View.OnClickListener() {
                         @Override public void onClick(View view) { stopLiveListen(); }
@@ -790,7 +829,12 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
             return;
         }
 
-        paymentPanel.addView(text("Đã nhận: " + vnd(mockReceived)
+        if (qrEnabled && mockReceived == 0 && !disableUnconfirmed && !flags.unresolvedReview) addQrButton();
+        if (!paymentBoardReady() && mockReceived == 0 && !flags.mockEnabled) {
+            paymentPanel.addView(text("Chưa xác nhận số dư 0 và trạng thái đầu nhận tiền. Hủy chọn để máy đọc lại bo.", 16, 0xFFB3261E, true));
+            return;
+        }
+        if (flags.mockEnabled) paymentPanel.addView(text("Mô phỏng · Đã nhận: " + vnd(mockReceived)
                 + " · Còn thiếu: " + vnd(Math.max(0, product.price - mockReceived)), 14, MUTED, false));
 
         if (flags.mockEnabled) {
@@ -815,9 +859,6 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
                     }
                 }));
             }
-        } else {
-            paymentPanel.addView(text("Thanh toán tiền mặt (MOCK) đang bị khóa. Bật MOCK trong Quản trị.",
-                    13, MUTED, false));
         }
 
         if (flags.liveEnabled && !flags.cashMaintenance && mockReceived == 0) {
@@ -952,7 +993,34 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         main.postDelayed(qrCountdownTick, 1000);
     }
 
+    private void addQrButton() {
+        Button qr = button("Thanh toán VietQR", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (liveSession != null) {
+                    switchingToQr = true;
+                    stopLiveListen();
+                } else startQrPayment();
+            }
+        });
+        if (liveSession == null && !paymentBoardReady()) {
+            qr.setEnabled(false);
+            qr.setText("VietQR · Chờ xác nhận từ bo");
+        }
+        qr.setTextColor(WHITE);
+        qr.setAllCaps(false);
+        qr.setBackground(qr.isEnabled() ? shape(KIDO_BLUE, KIDO_BLUE) : shape(MUTED, MUTED));
+        paymentPanel.addView(qr, new LinearLayout.LayoutParams(-1, dp(58)));
+    }
+
     private void startQrPayment() {
+        flags = ProductCatalogClient.readConfig(this);
+        if (!paymentBoardReady() || !qrEnabled || disableUnconfirmed || mockReceived != 0 || !canVendQr(selectedSlot)
+                || getSharedPreferences("p98",0).getBoolean("pending",false)) return;
+        RealCashPaymentAdapter.Snapshot credit = realCash.snapshot();
+        if (credit.balanceConflict || (credit.balance != null && credit.balance.signum() != 0)) {
+            Toast.makeText(this, "Cần kiểm tra số dư tiền mặt trước khi dùng QR.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (qrOrderId != null || creatingQrOrder || !ready(selectedSlot)) return;
         if (qrRequestId == null) qrRequestId = java.util.UUID.randomUUID().toString();
         final int slot = selectedSlot;
@@ -968,7 +1036,10 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
                         BankQrClient.cancelOrder(order.orderId, null);
                     }
                     qrRequestId = null;
-                    if (!destroyed) renderPaymentPanel();
+                    if (!destroyed) {
+                        Toast.makeText(VendingActivity.this, "Đơn QR không khớp giá hoặc đã hết hạn.", Toast.LENGTH_LONG).show();
+                        renderPaymentPanel();
+                    }
                     return;
                 }
                 qrOrderId = order.orderId;
@@ -988,7 +1059,8 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     }
 
     private boolean matchesProduct(BankQrClient.Order order, int slot) {
-        return order.orderId > 0 && order.slot == slot && order.quantity == 1 && order.amount > 0
+        Product current = catalog.get(slot);
+        return current != null && current.price == order.amount && order.orderId > 0 && order.slot == slot && order.quantity == 1 && order.amount > 0
                 && Integer.toString(slot).equals(order.productCode);
     }
 
@@ -1088,7 +1160,8 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         Product product = catalog.get(slot);
         return foreground && selectedSlot == slot && !isBusy() && ready(slot)
                 && activeTransactionId == null && product != null && product.sellable()
-                && !flags.unresolvedReview && !flags.cashMaintenance;
+                && !flags.unresolvedReview && !disableUnconfirmed
+                && !getSharedPreferences("p98",0).getBoolean("pending",false);
     }
 
     private void endQrForReview() {
@@ -1100,6 +1173,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     /** Clears local QR UI/poll state only — never deletes the backend order, so late bank money
      *  against it still has a row to attach to instead of vanishing. */
     private void clearQrState() {
+        dismissQrDialog();
         qrOrderId = null;
         qrRequestId = null;
         qrSlot = 0;
@@ -1165,7 +1239,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         final Product product = catalog.get(selectedSlot);
         final int slot = selectedSlot;
         final java.math.BigDecimal unit = toVnd(java.math.BigDecimal.ONE);
-        if (!flags.liveEnabled || flags.cashMaintenance || (!checkOnly && (flags.unresolvedReview || disableUnconfirmed)) || product == null
+        if ((!checkOnly && !paymentBoardReady()) || !flags.liveEnabled || flags.cashMaintenance || (!checkOnly && (flags.unresolvedReview || disableUnconfirmed)) || product == null
                 || !product.sellable() || product.price <= 0 || unit == null || unit.signum() <= 0) {
             renderPaymentPanel();
             return;
@@ -1173,6 +1247,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         liveReady = false;
         checkingCash = checkOnly;
         liveNotice = null;
+        inputsVerified = false;
         liveSession = controller.startCash(product.price, unit, checkOnly, new VendController.CashCallback() {
             @Override public void ready(long limitVnd) {
                 if (destroyed || liveSession == null || liveSession.cancelled()) return;
@@ -1185,7 +1260,18 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
                 liveSession = null;
                 liveReady = false;
                 disableUnconfirmed = !session.disarmed();
+                inputsVerified = session.disarmed() && session.amountVnd() == 0
+                        && (session.end() == CashAcceptanceSession.End.STOPPED || session.end() == CashAcceptanceSession.End.CHECKED
+                        || session.end() == CashAcceptanceSession.End.TIMEOUT);
+                boolean requested = switchingToQr;
+                switchingToQr = false;
                 finishCash(session, slot, product);
+                if (requested && !destroyed && foreground && slot == selectedSlot && session.disarmed()
+                        && session.amountVnd() == 0 && session.end() == CashAcceptanceSession.End.STOPPED) {
+                    RealCashPaymentAdapter.Snapshot balance = realCash.snapshot();
+                    if (balance.balanceFresh && balance.balance != null && balance.balance.signum() == 0)
+                        startQrPayment();
+                }
                 if (!destroyed) maybeAutoArm();
             }
         });

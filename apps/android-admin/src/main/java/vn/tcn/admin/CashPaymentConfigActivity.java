@@ -36,10 +36,20 @@ public final class CashPaymentConfigActivity extends AdminBaseActivity {
         });
         page.addView(back);
         TextView title = new TextView(this);
-        title.setText("Cấu hình thanh toán tiền mặt");
+        title.setText("Phương thức thanh toán");
         title.setTextSize(22);
         page.addView(title);
 
+        Switch qr = new Switch(this);
+        qr.setText("VietQR · Quét mã ngân hàng");
+        qr.setChecked(config.qrEnabled());
+        qr.setMinHeight(inset * 4);
+        qr.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton button, boolean checked) {
+                config.setQrEnabled(checked);
+            }
+        });
+        page.addView(qr);
         Switch mockSwitch = new Switch(this);
         mockSwitch.setText("Bật mô phỏng thanh toán (MOCK) trên giao diện khách hàng");
         mockSwitch.setChecked(config.mockEnabled());
@@ -65,6 +75,7 @@ public final class CashPaymentConfigActivity extends AdminBaseActivity {
                     config.setLiveEnabled(false);
                     return;
                 }
+                if (config.liveEnabled()) return;
                 liveSwitch.setChecked(false);
                 confirmLive();
             }
@@ -93,27 +104,14 @@ public final class CashPaymentConfigActivity extends AdminBaseActivity {
             }
         });
 
-        final TextView status = new TextView(this);
-        page.addView(status);
-        refreshStatus(status);
-    }
-
-    private void refreshStatus(TextView status) {
-        status.setText("\nTrạng thái hiện tại: " + (config.liveEnabled() ? "LIVE đang bật (chỉ giám sát)" : "LIVE đang khóa")
-                + " · " + (config.mockEnabled() ? "MOCK đang bật" : "MOCK đang tắt")
-                + " · " + (config.localOnly() ? "LOCAL_ONLY" : "Cho phép lệnh từ xa")
-                + " · " + (config.cashMaintenance() ? "Đang bảo trì tiền mặt" : "Không bảo trì"));
     }
 
     private void confirmLive() {
         new AlertDialog.Builder(this)
-                .setTitle("Xác nhận bật giám sát nhận tiền thật?")
-                .setMessage("LIVE chỉ mở màn hình lắng nghe UART (RX2/RX5) để theo dõi số dư bo, không dùng để "
-                        + "thanh toán: chưa có bằng chứng xác minh CBA9 và hệ số quy đổi đơn vị sang VND, nên "
-                        + "không có nút xác nhận thủ công thay thế. Chỉ bật khi muốn giám sát telemetry bo trong "
-                        + "lúc chờ xác minh phần cứng; không gửi lệnh bật nhận tiền tới Mainboard.")
+                .setTitle("Bật thanh toán tiền mặt?")
+                .setMessage("Sau khi chọn sản phẩm, máy kiểm tra bo và mở nhận tiền giấy. Khi đủ tiền, máy tự xuất hàng.")
                 .setNegativeButton("Hủy", null)
-                .setPositiveButton("Đã hiểu, bật giám sát", new DialogInterface.OnClickListener() {
+                .setPositiveButton("Bật tiền mặt", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         config.setLiveEnabled(true);
                         liveSwitch.setChecked(true);

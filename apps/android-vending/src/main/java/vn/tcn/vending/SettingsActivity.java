@@ -49,7 +49,7 @@ public final class SettingsActivity extends vn.tcn.admin.AdminBaseActivity {
         button(page, "Đổi PIN quản lý", new View.OnClickListener() {
             @Override public void onClick(View view) { showChangePin(); }
         });
-        button(page, "Thanh toán QR VietinBank", new View.OnClickListener() {
+        button(page, "Tiền mặt và VietQR", new View.OnClickListener() {
             @Override public void onClick(View view) {
                 startActivity(new Intent(SettingsActivity.this, CashPaymentConfigActivity.class));
             }
