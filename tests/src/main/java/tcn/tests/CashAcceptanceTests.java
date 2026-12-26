@@ -25,7 +25,7 @@ public final class CashAcceptanceTests {
         @Override public long nowMs() { return clock; }
         @Override public void observed(Response r) {}
         @Override public void ready(long limit) {
-            require(limit == 60000 && "1".equals(bill) && "1".equals(coin));
+            require(limit == 60000 && "1".equals(bill) && "0".equals(coin));
             ready = true;
             pending += event;
         }
@@ -33,6 +33,11 @@ public final class CashAcceptanceTests {
             writes.add(request.payload);
             if ("earlyBoard".equals(mode) && writes.size() == 1) pending += wire("27|25|5000");
             String op = request.fields.get(0);
+            if ("B".equals(op)) {
+                require(!ready && "0".equals(bill) && "0".equals(coin));
+                if (!"noInfo".equals(mode)) pending += wire("22|0|0|1|0|TEST|1|2|3|4|5|6") + wire("23|0|1|0|TEST|1|2");
+                return;
+            }
             if ("G".equals(op)) {
                 boolean positive = "stale".equals(mode) || ("late".equals(mode) && ready);
                 if (!"missing".equals(mode)) pending += wire(positive ? "5|10000" : "5|0");
@@ -116,7 +121,7 @@ public final class CashAcceptanceTests {
         Board paid = run("exact", ten, 10000, End.PAID, true);
         require(paid.ready && paid.writes.equals(Arrays.asList(
                 "|O|65|", "|O|66|", "|G|", "|O|68|", "|O|63|", "|O|64|",
-                "|P|3|0|", "|O|3|", "|P|65|1|1|1|", "|O|65|", "|P|66|1|", "|O|66|",
+                "|P|3|0|", "|O|3|", "|O|66|", "|P|65|1|1|1|", "|O|65|", "|O|66|",
                 "|P|65|0|", "|O|65|", "|P|66|0|", "|O|66|")));
         blockedTrial("billOn", End.CONFIG);
         blockedTrial("coinOn", End.CONFIG);
@@ -165,6 +170,9 @@ public final class CashAcceptanceTests {
         require(!enabling.ready && !enabling.writes.contains("|P|66|1|"));
         run("duringDisable", ten, 10000, End.REVIEW);
         run("refund", ten + wire("4|10000|0"), 10000, End.REVIEW);
+        run("unavailable", wire("38|4|0|0|0"), 10000, End.BOARD_SELECTION);
+        run("paidUnavailable", ten + wire("38|4|0|0|0"), 10000, End.REVIEW);
+        run("lowerBalance", ten + wire("38|1|0|0|0"), 10000, End.REVIEW);
         run("partial", ten, 20000, End.REVIEW);
         require(!run("stale", "", 10000, End.BALANCE_PENDING).ready);
         require(!run("missing", "", 10000, End.CONFIG).ready);
@@ -182,19 +190,19 @@ public final class CashAcceptanceTests {
         require(idle.clock >= 120000 && idle.session.diagnostics().contains("50528256/0 -> 50528256/0"));
         require(run("badFrame", ten.replace("10000", "20000"), 10000, End.TIMEOUT)
                 .session.diagnostics().contains("invalid=1"));
-        for (String mode : new String[]{"idle", "stale", "missing"}) {
+        for (String mode : new String[]{"idle", "stale", "missing", "noInfo"}) {
             Board board = new Board();
             board.mode = mode;
             board.session.disableAndInspect();
             require(board.session.disarmed() && !board.ready && !board.session.canVend());
             for (String command : board.writes) {
                 require(command.equals("|P|65|0|") || command.equals("|P|66|0|")
-                        || command.equals("|G|") || command.startsWith("|O|"));
+                        || command.equals("|G|") || command.equals("|B|") || command.startsWith("|O|"));
             }
             require(board.session.end() == ("idle".equals(mode) ? End.CHECKED
                     : "stale".equals(mode) ? End.BALANCE_PENDING : End.CONFIG));
         }
         verifyTrial(ten, keypad);
-        System.out.println("Cash acceptance: 32 standard and 23 CBA9 trial scenarios OK");
+        System.out.println("PASS: paper-only cash acceptance and CBA9 trial scenarios");
     }
 }

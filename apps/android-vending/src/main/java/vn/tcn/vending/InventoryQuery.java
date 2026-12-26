@@ -34,7 +34,9 @@ final class InventoryQuery {
         }
     }
 
-    static Result read(NativeSerialTransport uart, Set<Integer> configuredSlots) {
+    interface Observer { void onFrame(Response response); }
+
+    static Result read(NativeSerialTransport uart, Set<Integer> configuredSlots, Observer observer) {
         Result result = new Result();
         Set<Integer> postQuery = new HashSet<Integer>();
         StreamingParser parser = new StreamingParser();
@@ -46,7 +48,7 @@ final class InventoryQuery {
             if (openedHere) uart.openSerial();
             int probeBytes = uart.readSerial(buffer, 100);
             totalBytes += probeBytes;
-            if (probeBytes > 0) collect(result, parser, buffer, probeBytes, null);
+            if (probeBytes > 0) collect(result, parser, buffer, probeBytes, null, null);
             Frame request = Commands.query(Commands.Query.SLOTS);
             uart.querySlots();
             txBytes = request.bytes().length;
@@ -58,7 +60,7 @@ final class InventoryQuery {
                 totalBytes += length;
                 if (totalBytes > MAX_RX) throw new IOException("RX byte limit exceeded");
                 if (length > 0) {
-                    int count = collect(result, parser, buffer, length, postQuery);
+                    int count = collect(result, parser, buffer, length, postQuery, observer);
                     if (count > 0) {
                         lastSlot = SystemClock.elapsedRealtime();
                     }
@@ -78,9 +80,11 @@ final class InventoryQuery {
         return result;
     }
 
-    private static int collect(Result result, StreamingParser parser, byte[] buffer, int length, Set<Integer> postQuery) {
+    private static int collect(Result result, StreamingParser parser, byte[] buffer, int length,
+                               Set<Integer> postQuery, Observer observer) {
         int count = 0;
         for (Frame frame : parser.feed(Arrays.copyOf(buffer, length))) {
+            if (observer != null && !"25".equals(frame.fields.get(0))) observer.onFrame(Response.decode(frame));
             JSONObject row = decode(frame, System.currentTimeMillis());
             if (row != null) {
                 result.rows.put(row.optInt("slot"), row);

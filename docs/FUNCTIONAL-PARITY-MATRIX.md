@@ -147,14 +147,14 @@ Khớp 1:1 với 81 mục chi tiết ở các mục bên dưới và với `apps
 - **Bằng chứng hiện có:** `reports/hardware/motor-test/inventory.json` (chỉ work-status/firmware, chưa có tên/ảnh/giá sản phẩm)
 
 ### B-02 — Cài đặt giá
-- **Nguồn stock:** `background/GoodsEdit.java`; ID cấu hình `74` ("giá", `P|74|slot,value|`)
-- **Giao thức hardware:** `P|74|slot,value|` — chưa gửi thật, chưa capture RX ACK
+- **Nguồn stock** — `CommunicationCommon.reqWriteSlotPrice(startSlotNo, endSlotNo, price)` trên INBOX310 firmware 17111.8.
+- **Giao thức** — Đọc `|O|74|khay|` nhận `|35|74|giá|`. Phản hồi thiếu số khay nên chỉ gửi từng yêu cầu và dừng khi hết thời gian chờ. Ghi một khay bằng cách đặt hai đầu khoảng trùng nhau. Lần thử `|P|74|3|3|5|` nhận `|36|74|`.
 - **Dữ liệu đầu vào:** Khay, giá mới
 - **Dữ liệu đầu ra:** Giá cập nhật phản ánh trong RX 25 của khay đó
-- **Trạng thái:** SOURCE_CONFIRMED
-- **Rủi ro:** Cao — sai giá ảnh hưởng trực tiếp doanh thu thật khi máy bán thật (MDB/thẻ)
+- **Trạng thái** — Đã thử hai chiều trên INBOX310 .94 với PriceSync. App ghi khay 03 từ 5 lên 6 và đọc lại 6. Sau khi người vận hành đổi về 5 trên bàn phím, màn hình khách tự cập nhật về 5. Xem [kết quả thử](INBOX94-PRICE-SYNC.md).
+- **Rủi ro** — Sai giá ảnh hưởng trực tiếp doanh thu thật khi máy bán thật (MDB/thẻ). Khi thiếu xác nhận, đọc lại giá trước khi xử lý tiếp.
 - **Điều kiện nghiệm thu:** Gửi `P|74|` trên bo thật, đọc lại RX 25 xác nhận giá đã đổi
-- **Bằng chứng hiện có:** Chưa có. Giá hiện dùng trong `VendController`/`RemoteVendPoller` là `FREE_PRICE = "0"` cố định (xuất không thu tiền), không phải giá thật từ cấu hình khay
+- **Bằng chứng** — `reports/hardware/inbox94/price-frames2.log` ghi nhận bàn phím đổi khay 03 từ 5 lên 6. Trong `price03-checked.txt` phiên PID 8816 lúc 11:54:50 ngày 24/12/2026 theo giờ máy, công cụ gửi đúng một lệnh ghi. Đọc lại bằng O74 xác nhận khay 03 về 5 và giá 48 khay còn lại giữ nguyên. Chưa thử khởi động lại bo.
 
 ### B-03 — Hình ảnh sản phẩm
 - **Nguồn stock:** `funcommon/media/ImageController.java`, `ImageVideoController.java`, `funcommon/fileoperation/FileOperation.java`

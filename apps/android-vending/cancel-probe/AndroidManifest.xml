@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="vn.tcn.vending.cancelprobe" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="17"/>
+    <application android:label="TCN • Thử Cancel" android:allowBackup="false">
+        <activity android:name=".CancelProbe" android:exported="true" android:permission="android.permission.DUMP"
+            android:theme="@android:style/Theme.Holo.NoActionBar.Fullscreen" android:excludeFromRecents="true"/>
+    </application>
+</manifest>

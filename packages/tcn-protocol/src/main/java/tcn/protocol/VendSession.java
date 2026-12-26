@@ -15,6 +15,9 @@ public final class VendSession {
     private int slot;
     private String price;
     private long startedAt;
+    private boolean unavailable;
+
+    public boolean unavailable() { return unavailable; }
 
     public VendSession(long selectionTimeoutMs, long vendTimeoutMs) {
         if (selectionTimeoutMs <= 0 || vendTimeoutMs <= 0) {
@@ -37,6 +40,7 @@ public final class VendSession {
             throw new IllegalArgumentException("An order ID and Common price are required");
         }
         Frame command = Commands.select(requestedSlot, format);
+        unavailable = false;
         usedOrders.add(orderId);
         slot = requestedSlot;
         price = requestedPrice;
@@ -59,6 +63,12 @@ public final class VendSession {
 
     public void receive(Response response, long nowMs) {
         tick(nowMs);
+        if (response.machineStateSubtype() == 4 && (state == State.SELECTING || state == State.SELECTED
+                || state == State.VENDING)) {
+            unavailable = true;
+            state = State.UNKNOWN;
+            return;
+        }
         if (state == State.SELECTING && response.kind == Response.Kind.SELECTED
                 && response.slot() == slot && Commands.validPrice(response.price())) {
             state = State.SELECTED;

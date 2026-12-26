@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="vn.tcn.vending.price03" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="17"/>
+    <application android:label="TCN 03 • Giá" android:allowBackup="false">
+        <service android:name=".Price03" android:exported="true" android:permission="android.permission.DUMP"/>
+    </application>
+</manifest>

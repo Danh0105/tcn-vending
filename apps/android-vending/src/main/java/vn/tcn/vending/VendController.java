@@ -22,7 +22,8 @@ final class VendController {
     private static final String TAG = "TcnCash";
 
     interface CashObserver {
-        void onCashObservation(CashPaymentAdapter.Observation observation);
+        void onDisplayOnly(Response response);
+        void onCashObservation(Response response);
         void onCashInfo(CommonCashResponse info);
     }
     interface Callback {
@@ -142,7 +143,14 @@ final class VendController {
     void readInventory(final Set<Integer> configuredSlots, final InventoryCallback callback) {
         worker.post(new Runnable() {
             @Override public void run() {
-                final InventoryQuery.Result result = InventoryQuery.read(transport, configuredSlots);
+                final InventoryQuery.Result result = InventoryQuery.read(transport, configuredSlots, new InventoryQuery.Observer() {
+                    @Override public void onFrame(final Response response) {
+                        if (cashObserver == null) return;
+                        main.post(new Runnable() {
+                            @Override public void run() { cashObserver.onDisplayOnly(response); }
+                        });
+                    }
+                });
                 main.post(new Runnable() {
                     @Override public void run() { callback.onResult(result); }
                 });
@@ -167,6 +175,10 @@ final class VendController {
                 Frame selectFrame = session.begin("vend-" + (++counter), slot, FREE_PRICE, format, now());
                 transport.writeSerial(selectFrame.bytes());
                 waitWhile(session, EnumSet.of(VendSession.State.SELECTING));
+                if (session.unavailable()) {
+                    reportError(callback, "Khay hết hàng hoặc gặp lỗi. Vui lòng chọn khay khác.");
+                    return;
+                }
                 if (session.state() == VendSession.State.SELECTED
                         || session.state() == VendSession.State.TIMEOUT
                         || attempt == SELECT_ATTEMPTS) {
@@ -205,12 +217,12 @@ final class VendController {
         }
     }
 
-    private void observeCash(Response response) {
+    private void observeCash(final Response response) {
         if (cashObserver == null) return;
         final CashPaymentAdapter.Observation observation = CashPaymentAdapter.decode(response);
-        if (observation != null) {
+        if (observation != null || response.machineStateSubtype() == 1 || response.machineStateSubtype() == 4) {
             main.post(new Runnable() {
-                @Override public void run() { cashObserver.onCashObservation(observation); }
+                @Override public void run() { cashObserver.onCashObservation(response); }
             });
         }
         final CommonCashResponse info = CommonCashResponse.decode(response);

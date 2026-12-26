@@ -8,7 +8,8 @@ param(
     [string]$NdkRoot = $env:ANDROID_NDK_HOME,
     [switch]$LocalMotorTest,
     [switch]$EmulatorX86,
-    [switch]$Cba9Trial
+    [switch]$Cba9Trial,
+    [switch]$Inbox94
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,6 +23,10 @@ $debugKey = Join-Path $PSScriptRoot 'vending-debug.jks'
 $alias = 'tcn-vending-debug'
 $manifest = "$module/AndroidManifest.xml"
 $apkName = 'tcn-vending-debug.apk'
+if ($Inbox94) {
+    if ($LocalMotorTest -or $EmulatorX86 -or $Cba9Trial) { throw 'Inbox94 is a separate ARM build.' }
+    $apkName = 'tcn-vending-inbox94.apk'
+}
 $abi = 'armeabi-v7a'
 $nativeTarget = 'armv7a-linux-androideabi17'
 $packageFlags = @()
@@ -94,8 +99,9 @@ try {
         '-o','unsigned.apk','resources.zip','admin-resources.zip') + $packageFlags)
 
     $trialEnabled = $Cba9Trial.IsPresent.ToString().ToLowerInvariant()
+    $inbox94Enabled = $Inbox94.IsPresent.ToString().ToLowerInvariant()
     Set-Content -LiteralPath 'generated/CashBuild.java' -Encoding ASCII -Value (
-        "package vn.tcn.vending; final class CashBuild { static final boolean CBA9_TRIAL = $trialEnabled; }")
+        "package vn.tcn.vending; final class CashBuild { static final boolean CBA9_TRIAL = $trialEnabled; static final boolean INBOX94 = $inbox94Enabled; }")
     $sourceDirs = @("$module/java",'generated',"$adminModule/java",
         "$repoRoot/packages/tcn-cash-android/src/main/java",
         "$repoRoot/packages/tcn-mock/src/main/java")

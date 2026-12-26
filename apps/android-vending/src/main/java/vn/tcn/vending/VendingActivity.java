@@ -28,6 +28,7 @@ import java.util.Map;
 import tcn.protocol.CashAcceptanceSession;
 import tcn.protocol.CashPaymentAdapter;
 import tcn.protocol.CommonCashResponse;
+import tcn.protocol.CashDisplay;
 import tcn.protocol.RealCashPaymentAdapter;
 import tcn.protocol.VendSession;
 import vn.tcn.cash.local.CashTransaction;
@@ -62,6 +63,13 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
     private volatile boolean inventoryReading;
     private RemoteVendPoller remotePoller;
     private final RealCashPaymentAdapter realCash = new RealCashPaymentAdapter();
+    private final CashDisplay cashDisplay = new CashDisplay();
+    private long noticeUntil;
+    private String cashNotice = "";
+    private CashDisplay.Event noticeEvent;
+    private final Runnable refreshCashDisplay = new Runnable() {
+        @Override public void run() { if (!destroyed) renderCashDisplay(); }
+    };
     private ProductCatalogClient.Flags flags = new ProductCatalogClient.Flags(true, false, true, false, false);
     private LinearLayout paymentPanel;
     private Map<Integer, Product> catalog = new HashMap<Integer, Product>();
@@ -155,6 +163,7 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
 
     @Override protected void onDestroy() {
         destroyed = true;
+        main.removeCallbacks(refreshCashDisplay);
         dismissQrDialog();
         main.removeCallbacks(idleRefresh);
         main.removeCallbacks(qrPollTick);
@@ -347,22 +356,21 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
             shelf = physicalShelf(encodedShelf);
             statusBadge.setText("Dữ liệu khay thật · firmware " + inventory.firmware);
             if (controller == null) controller = new VendController(inventory.firmware, new VendController.CashObserver() {
-                @Override public void onCashObservation(CashPaymentAdapter.Observation observation) {
+                @Override public void onCashObservation(tcn.protocol.Response response) {
                     if (destroyed || isFinishing()) return;
-                    RealCashPaymentAdapter.Snapshot snapshot = realCash.observe(observation);
-                    if (snapshot.balance == null && !snapshot.reviewRequired) return;
-                    TextView credit = (TextView) findViewById(R.id.cash_observation);
-                    String display = "Common · Số dư bo báo: "
-                            + (snapshot.balance == null ? "chưa quan sát" : snapshot.balance.toPlainString());
-                    if (snapshot.balanceConflict) display = "Common · Số dư bo báo mâu thuẫn";
-                    else if (snapshot.balance != null && !snapshot.balanceFresh) display += " · Dữ liệu cũ";
-                    if (snapshot.lastDenomination != null) display += " · Tờ gần nhất " + snapshot.lastDenomination.toPlainString();
-                    if (snapshot.reviewRequired) display += " · Cần đối soát";
-                    credit.setText(display);
-                    credit.setVisibility(View.VISIBLE);
+                    realCash.observe(CashPaymentAdapter.decode(response));
+                    onDisplayOnly(response);
+                }
+                @Override public void onDisplayOnly(tcn.protocol.Response response) {
+                    if (destroyed || isFinishing()) return;
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (!cashDisplay.observe(response, now)) return;
+                    updateCashNotice(now);
+                    renderCashDisplay();
                 }
                 @Override public void onCashInfo(CommonCashResponse info) {
                     if (isFinishing() || info.scaleFactor == null || info.decimalPoint == null) return;
+                    if (CashBuild.INBOX94 && info.response.kind != tcn.protocol.Response.Kind.BILL_INFO) return;
                     // Always use whatever the board itself declares (RX22/RX23); never assume 1/0 means VND.
                     liveScaleFactor = info.scaleFactor;
                     liveDecimalPoint = info.decimalPoint;
@@ -377,6 +385,43 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
             renderError();
         }
         refreshCheckout();
+    }
+
+    private void updateCashNotice(long now) {
+        switch (cashDisplay.event()) {
+            case BALANCE: return;
+            case UNAVAILABLE: cashNotice = "Khay hết hàng hoặc gặp lỗi. Vui lòng chọn khay khác."; break;
+            case SOLD: cashNotice = "Bo báo bán thành công khay " + cashDisplay.slot(); break;
+            case FAILED: cashNotice = "Bán không thành công. Vui lòng liên hệ nhân viên."; break;
+            case CHANGE: cashNotice = "Bo báo trả tiền. Vui lòng kiểm tra tiền nhận lại."; break;
+            case NOTE: cashNotice = "Bo báo nhận " + cashDisplay.amount().toPlainString() + " đơn vị"; break;
+            case INCREASE: cashNotice = "Số dư tạm tăng " + cashDisplay.amount().toPlainString() + " đơn vị"; break;
+            case DECREASE:
+                if (now < noticeUntil && (noticeEvent == CashDisplay.Event.SOLD || noticeEvent == CashDisplay.Event.CHANGE
+                        || noticeEvent == CashDisplay.Event.FAILED)) return;
+                cashNotice = "Số dư giảm " + cashDisplay.amount().toPlainString() + " đơn vị";
+                break;
+        }
+        noticeEvent = cashDisplay.event();
+        noticeUntil = now + 6000;
+    }
+
+    private void renderCashDisplay() {
+        main.removeCallbacks(refreshCashDisplay);
+        long now = android.os.SystemClock.elapsedRealtime();
+        TextView view = (TextView) findViewById(R.id.cash_observation);
+        java.math.BigDecimal raw = cashDisplay.balance(now);
+        RealCashPaymentAdapter.Snapshot snapshot = realCash.snapshot();
+        String label = raw == null ? "" : "Số dư tạm tính " + raw.toPlainString() + " đơn vị";
+        if (raw != null && CashBuild.INBOX94) {
+            label += " (≈ " + vnd(raw.multiply(java.math.BigDecimal.valueOf(500)).longValueExact()) + ")";
+        }
+        if (snapshot.balanceConflict) label = "Số dư không khớp. Cần đối soát.";
+        if (now < noticeUntil) label += (label.isEmpty() ? "" : "\n") + cashNotice;
+        if (snapshot.reviewRequired && !snapshot.balanceConflict && raw != null) label += " · Cần đối soát";
+        view.setText(label);
+        view.setVisibility(label.isEmpty() ? View.GONE : View.VISIBLE);
+        if (raw != null || now < noticeUntil) main.postDelayed(refreshCashDisplay, 1000);
     }
 
     private void renderError() {
@@ -731,6 +776,9 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         } else if (flags.liveEnabled && flags.cashMaintenance) {
             paymentPanel.addView(text("LIVE bị khóa: máy đang ở chế độ bảo trì tiền mặt (CASH_MAINTENANCE). "
                     + "Tắt bảo trì trong Quản trị để tiếp tục.", 13, 0xFFB3261E, true));
+        } else if (CashBuild.INBOX94 && flags.liveEnabled && !inboxUnitConfirmed()) {
+            paymentPanel.addView(text("Số dư chỉ để tham khảo. Chưa xác nhận đơn vị tiền của bo.",
+                    14, MUTED, true));
         } else if (flags.liveEnabled && mockReceived == 0 && !disableUnconfirmed) {
             paymentPanel.addView(button("Kiểm tra và bật nhận tiền CBA9", new View.OnClickListener() {
                 @Override public void onClick(View view) { startLiveListen(false); }
@@ -1057,7 +1105,13 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         });
     }
 
+    private boolean inboxUnitConfirmed() {
+        java.math.BigDecimal unit = toVnd(java.math.BigDecimal.ONE);
+        return unit != null && unit.compareTo(java.math.BigDecimal.valueOf(500)) == 0;
+    }
+
     private void startLiveListen(boolean checkOnly) {
+        if (CashBuild.INBOX94 && !checkOnly && !inboxUnitConfirmed()) return;
         if(getSharedPreferences("p98",0).getBoolean("pending",false)) return;
         if (CASH_PAYMENTS_SUSPENDED || controller == null || !foreground || isBusy() || mockReceived != 0
                 || activeTransactionId != null || qrOrderId != null || !ready(selectedSlot)) return;
@@ -1100,7 +1154,8 @@ public final class VendingActivity extends Activity implements RemoteVendPoller.
         java.math.BigDecimal credit = snapshot.balance == null ? null : toVnd(snapshot.balance);
         boolean valid = snapshot.balanceFresh && !snapshot.balanceConflict && credit != null
                 && credit.compareTo(java.math.BigDecimal.valueOf(received)) == 0;
-        if (session.canVend() && valid && received >= product.price && foreground && !destroyed
+        if (session.canVend() && valid && (!CashBuild.INBOX94 || inboxUnitConfirmed())
+                && received >= product.price && foreground && !destroyed
                 && flags.liveEnabled && !flags.cashMaintenance && !flags.unresolvedReview
                 && selectedSlot == slot && ready(slot) && !isBusy() && activeTransactionId == null) {
             activeTransactionId = ProductCatalogClient.recordPaid(this, slot, product.name,

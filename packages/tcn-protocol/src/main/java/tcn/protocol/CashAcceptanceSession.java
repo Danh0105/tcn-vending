@@ -250,7 +250,8 @@ public final class CashAcceptanceSession {
             // cancellation or cash vend reported here belongs to another board operation.
             // Consume the whole read (including any credits) and still verify both inhibit writes.
             if (watchSelection && (r.kind == Response.Kind.SELECTED || r.kind == Response.Kind.OFFLINE_SELECTION
-                    || r.kind == Response.Kind.CANCEL_PAYMENT || r.kind == Response.Kind.CASH_RESULT)) {
+                    || r.kind == Response.Kind.CANCEL_PAYMENT || r.kind == Response.Kind.CASH_RESULT
+                    || r.machineStateSubtype() == 4)) {
                 boardSelection = true;
                 port.log("Board operation during cash session RX" + r.code + " slot=" + r.slot());
             }
@@ -261,6 +262,8 @@ public final class CashAcceptanceSession {
             if (accepting && r.kind == Response.Kind.CONFIG_INFO && "66".equals(r.field(1))
                     && (frame.fields.size()!=3 || !"0".equals(r.field(2)))) uncertain = true;
             port.observed(r);
+            BigDecimal status = CashDisplay.statusBalance(r);
+            if (status != null && amount > 0 && vnd(status) < amount) uncertain = true;
             CashPaymentAdapter.Observation cash = CashPaymentAdapter.decode(r);
             if (cash != null && cash.balance != null) {
                 if (r.kind == Response.Kind.BILL_INPUT) bills++;
