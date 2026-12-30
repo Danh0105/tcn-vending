@@ -53,6 +53,8 @@ final class AdminPanel implements View.OnClickListener {
         home.addView(stats,-1,-2);
         pin=action(home,AdminSession.hasPin(h) ? "Đổi PIN quản trị" : "Tạo PIN quản trị");
         if (!local) action(home,"Cài hệ số tiền");
+        if(!local && Mode.KIOSK) action(home,"Cấu hình QR và căn tin");
+        if(Mode.KIOSK) action(home,"Lịch sử QR và căn tin");
         history=new ListView(h);
         history.setBackgroundColor(0xff102e40);
         page.addView(history,new LinearLayout.LayoutParams(-1,0,1));
@@ -89,7 +91,9 @@ final class AdminPanel implements View.OnClickListener {
             }
             nextUpdate=0;
             refresh(android.os.SystemClock.elapsedRealtime());
-        } else if (v.getParent()==home) host.editUnit();
+        } else if(v instanceof TextView && "Cấu hình QR và căn tin".contentEquals(((TextView)v).getText())) PaymentSettings.show(host);
+        else if(v instanceof TextView && "Lịch sử QR và căn tin".contentEquals(((TextView)v).getText())) PaymentSettings.history(host);
+        else if (v.getParent()==home) host.editUnit();
         else host.exitAdmin();
     }
     void refresh(long now) {

@@ -117,6 +117,16 @@ public final class BoardPrices {
             port.observed(id,value);
         }
     }
+    /** Read-only export: slot, encoded price, age. Unknown/expired prices remain -1. */
+    public synchronized long[][] observations(long now) {
+        long[][] rows = new long[slots][3];
+        for (int id = 1; id <= slots; id++) {
+            long age = now - seen[id];
+            boolean fresh = !stopped && values[id] >= 0 && age >= 0 && age < PRICE_TTL_MS;
+            rows[id-1] = new long[]{id, fresh ? values[id] : -1, fresh ? age : -1};
+        }
+        return rows;
+    }
     private int number(String s) {
         if (scaled) return CommonMachine.encode(s);
         return s != null && s.matches("[0-9]{1,9}") ? Integer.parseInt(s) : -1;

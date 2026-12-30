@@ -42,10 +42,11 @@ public final class Shop extends Activity {
     }
     static boolean refundAllowed() {
         KeypadSales.Sale s = sale;
-        return refundDevice(machine) && active && !admin && !priceTest && !storageError &&
+        return refundDevice(machine) && active && !admin && !priceTest && !storageError && !ReadProbe.paymentBusy() &&
                 unit > 0 && ReadProbe.listening && (s == null || (!s.pending() && s.state != KeypadSales.State.REVIEW));
     }
     private static volatile int unit = Mode.SYNC || !"INBOX310".equalsIgnoreCase(android.os.Build.MODEL) ? 0 : 500;
+    static int unitVnd() { return unit; }
     static boolean enabled() {
         CommonMachine m = machine;
         return m != null && m.supported() && unit > 0;
@@ -83,7 +84,7 @@ public final class Shop extends Activity {
     static synchronized boolean canSelect(int slot, int price) {
         Item item = items.get(slot);
         KeypadSales.Sale current = sale;
-        return Mode.SYNC && enabled() && active && !admin && ReadProbe.listening && !storageError &&
+        return Mode.SYNC && enabled() && active && !admin && ReadProbe.listening && !storageError && !ReadProbe.paymentBusy() &&
                 (current == null || !current.pending()) && item != null && item.work == 0 &&
                 item.quantity > 0 && price > 0 && item.price != null && CommonMachine.decode(price).compareTo(item.price) == 0;
     }
@@ -95,6 +96,67 @@ public final class Shop extends Activity {
     private GridView grid;
     private TextView refundButton;
     private boolean customer;
+    private CheckoutFlow checkout;
+    private CanteenPanel canteen;
+    private boolean canteenTab,choosing;
+    private View customerFooter;
+    private KioskDisplay kioskDisplay;
+    private static volatile boolean catalogBlocked=true;
+    static boolean catalogIdle(long now) {
+        if(catalogBlocked || now-lastKioskTouch<5000 || !enabled() || !active || admin || storageError ||
+            ReadProbe.paymentBusy() || (sale!=null && (sale.pending() || sale.state==KeypadSales.State.REVIEW))) return false;
+        BigDecimal balance=ReadProbe.visibleBalance(now);
+        return balance!=null && balance.signum()==0;
+    }
+    private static volatile long lastKioskTouch=SystemClock.elapsedRealtime();
+    void kioskTouch() { lastKioskTouch=SystemClock.elapsedRealtime(); }
+    void kioskCanteen() { kioskTouch(); switchTab(true); }
+    void kioskRefund() { kioskTouch(); if(!choosing) confirmRefund(); }
+    void kioskPay(int slot,String expected,String method) {
+        kioskTouch();
+        Item item=item(slot);
+        if(!customer || canteenTab || choosing || checkout==null || checkout.busy() || ReadProbe.paymentBusy() ||
+                !sellable(item) || (sale!=null && (sale.pending() || sale.state==KeypadSales.State.REVIEW))) return;
+        Long price=dong(item.price);
+        if(price==null || !String.valueOf(price).equals(expected)) return;
+        if("QR".equals(method)) checkout.qr(item);
+        else if("CARD".equals(method)) awaitCard(item);
+        else if("CASH".equals(method)) cashChoice(item);
+    }
+    private android.app.AlertDialog cardPrompt;
+    private void awaitCard(final Item item) {
+        final CardReader reader=new CardReader();
+        final long expires=SystemClock.elapsedRealtime()+20000;
+        final long expected=dong(item.price);
+        final android.app.AlertDialog prompt=new android.app.AlertDialog.Builder(this)
+            .setTitle("Quẹt thẻ trả sau · "+money(expected))
+            .setMessage(productName(item.slot)+"\nQuẹt thẻ nội bộ trong 20 giây để xác nhận mua. Chỉ ghi nợ khi giao hàng thành công.")
+            .setNegativeButton("Hủy",null).create();
+        final Runnable timeout=new Runnable(){ public void run(){ prompt.dismiss(); }};
+        prompt.setOnKeyListener(new android.content.DialogInterface.OnKeyListener(){
+            public boolean onKey(android.content.DialogInterface d,int key,android.view.KeyEvent event) {
+                if(!reader.owns(event)) return key!=android.view.KeyEvent.KEYCODE_BACK;
+                String code=reader.read(event);
+                if(code==null) return true;
+                if(code.isEmpty()) { prompt.setMessage("Không đọc được thẻ nội bộ. Vui lòng quẹt lại."); return true; }
+                if(cardPrompt!=prompt) return true;
+                cardPrompt=null;
+                prompt.dismiss();
+                if(active && customer && !admin && !canteenTab && checkout!=null && !checkout.busy() &&
+                        SystemClock.elapsedRealtime()<expires && sellable(item) && dong(item.price)==expected &&
+                        !ReadProbe.paymentBusy() && !ReadProbe.outstandingCash() &&
+                        (sale==null || !sale.pending() && sale.state!=KeypadSales.State.REVIEW)) checkout.card(item,code);
+                else android.widget.Toast.makeText(Shop.this,"Máy chưa sẵn sàng hoặc giá đã đổi. Vui lòng chọn lại.",1).show();
+                return true;
+            }
+        });
+        prompt.setOnDismissListener(new android.content.DialogInterface.OnDismissListener(){
+            public void onDismiss(android.content.DialogInterface d) {
+                main.removeCallbacks(timeout); cardPrompt=null; choosing=false; kioskTouch();
+            }
+        });
+        choosing=true; cardPrompt=prompt; prompt.show(); main.postDelayed(timeout,20000);
+    }
     private int u(int n) { return dp(Math.round(n*scale)); }
     private GradientDrawable rounded(int color,int radius) {
         GradientDrawable d = new GradientDrawable();
@@ -133,7 +195,8 @@ public final class Shop extends Activity {
     private AdminPanel panel;
     private boolean idleForAdmin() {
         BigDecimal balance = ReadProbe.visibleBalance(SystemClock.elapsedRealtime());
-        return active && (sale == null || !sale.pending()) && balance != null && balance.signum() == 0
+        return active && !ReadProbe.paymentBusy() && (checkout==null || !checkout.busy()) &&
+                (canteen==null || !canteen.loading()) && (sale == null || !sale.pending()) && balance != null && balance.signum() == 0
                 && !getSharedPreferences("refund",0).getBoolean("pending",false);
     }
     void enterAdmin() {
@@ -142,6 +205,7 @@ public final class Shop extends Activity {
             return;
         }
         admin = true;
+        if(canteen!=null) canteen.logout("");
         adminUntil = SystemClock.elapsedRealtime()+120000;
         render();
     }
@@ -156,19 +220,35 @@ public final class Shop extends Activity {
     }
     @Override public void onBackPressed() {
         if (admin) exitAdmin();
+        else if(Mode.KIOSK) {
+            if(checkout!=null && checkout.busy()) return;
+            if(canteenTab) switchTab(false);
+        }
         else super.onBackPressed();
     }
     private long adminUntil;
     @Override public void onUserInteraction() {
         super.onUserInteraction();
+        kioskTouch();
         if (admin && SystemClock.elapsedRealtime() < adminUntil) adminUntil = SystemClock.elapsedRealtime() + 120000;
+        if(canteen!=null) canteen.touch();
     }
-    private static final class Item {
+    static final class Item {
         final int slot, quantity, work;
         final String name;
         final BigDecimal price;
         Item(int slot, BigDecimal price, int qty, int work, String name) {
             this.slot = slot; this.price = price; quantity = qty; this.work = work; this.name = name;
+        }
+    }
+    static synchronized Item item(int slot) { return items.get(slot); }
+    static synchronized boolean sellable(Item item) {
+        return item!=null && SlotCatalog.ready(item.slot,machine) && known(item) && ReadProbe.listening && enabled() && !storageError && item.quantity>0 && item.work==0 && item.price.signum()>0 && dong(item.price)!=null;
+    }
+    static synchronized void consume(int slot) {
+        Item item=items.get(slot);
+        if(item!=null && item.quantity>0) {
+            items.put(slot,new Item(slot,item.price,item.quantity-1,item.work,item.name)); version++;
         }
     }
     static synchronized void load(Context context) {
@@ -184,7 +264,7 @@ public final class Shop extends Activity {
                     BigDecimal initial = Mode.SYNC ? null : KeypadSales.price(f[1]);
                     if (!Mode.SYNC && initial == null) continue;
                     int id = Integer.parseInt(f[0]);
-                    items.put(id, new Item(id, initial, Integer.parseInt(f[2]),
+                    items.put(id, new Item(id, initial, Mode.SYNC ? -1 : Integer.parseInt(f[2]),
                             Integer.parseInt(f[3]), f[4].trim()));
                 }
             } finally { reader.close(); }
@@ -225,7 +305,8 @@ public final class Shop extends Activity {
     static synchronized String productName(int slot) {
         if (slot <= 0) return "Chưa rõ khay";
         Item item = items.get(slot);
-        return "Khay " + number(slot) + (item == null || item.name.isEmpty() ? "" : " · " + item.name);
+        String name=SlotCatalog.name(slot,item==null?"":item.name);
+        return "Khay " + number(slot) + (name.isEmpty() ? "" : " · " + name);
     }
     static Long dong(BigDecimal price) { return CommonMachine.dong(price,unit); }
     static String estimate(BigDecimal amount) {
@@ -261,7 +342,7 @@ public final class Shop extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         offlineAdmin = Mode.SYNC && getIntent().getBooleanExtra("offlineAdmin",false);
-        preview = offlineAdmin || getIntent().getBooleanExtra("preview",false);
+        preview = offlineAdmin || !Mode.KIOSK && getIntent().getBooleanExtra("preview",false);
         priceTest = !Mode.SYNC && !preview && getIntent().getBooleanExtra("priceTest", false);
         admin = offlineAdmin || Mode.SYNC && !preview && !priceTest && getIntent().getBooleanExtra("admin",false);
         adminUntil = SystemClock.elapsedRealtime() + 120000;
@@ -270,16 +351,20 @@ public final class Shop extends Activity {
         getIntent().removeExtra("admin");
         getIntent().removeExtra("offlineAdmin");
         if (offlineAdmin) getIntent().putExtra("preview",true);
+        if(Mode.KIOSK && !offlineAdmin) checkout=new CheckoutFlow(this);
         render();
     }
     private void render() {
+        if(kioskDisplay!=null) { ((ViewGroup)kioskDisplay.getParent()).removeView(kioskDisplay); kioskDisplay.dispose(); kioskDisplay=null; }
         lastVersion = -1;
         refundButton = null;
+        customerFooter=null;
         int width = getResources().getConfiguration().screenWidthDp;
         int height = getResources().getConfiguration().screenHeightDp;
         scale = Math.min(2.15f, Math.max(1f, Math.min(width / 515f, height / 820f)));
         customer = Mode.SYNC && !admin && !priceTest && !preview;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout page = box(true, LIGHT, 0);
         LinearLayout header = box(false, INK, Math.round(16*scale));
         if (customer) {
@@ -309,6 +394,23 @@ public final class Shop extends Activity {
             if (!offlineAdmin) header.addView(balance);
         }
         page.addView(header,-1,-2);
+        if(customer && Mode.KIOSK) {
+            LinearLayout tabs=box(false,LIGHT,8);
+            final TextView shopTab=text("Mua hàng · QR / Tiền mặt",17,INK,true);
+            final TextView studentTab=text("Căn tin số",17,INK,true);
+            for(TextView tab:new TextView[]{shopTab,studentTab}) {
+                tab.setGravity(Gravity.CENTER); tab.setPadding(u(8),u(14),u(8),u(14));
+                tabs.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
+            }
+            shopTab.setBackground(rounded(canteenTab ? 0xffffffff : MINT,10)); studentTab.setBackground(rounded(canteenTab ? MINT : 0xffffffff,10));
+            shopTab.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                if(switchTab(false)) { shopTab.setBackground(rounded(MINT,10)); studentTab.setBackground(rounded(-1,10)); }
+            }});
+            studentTab.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                if(switchTab(true)) { studentTab.setBackground(rounded(MINT,10)); shopTab.setBackground(rounded(-1,10)); }
+            }});
+            page.addView(tabs,-1,-2);
+        }
         status = text("", customer ? 13 : 15, customer ? 0xffd4e6ed : INK, !customer);
         if (customer) {
             status.setPadding(0,u(3),0,0);
@@ -336,6 +438,11 @@ public final class Shop extends Activity {
         });
         if (admin) panel = new AdminPanel(this,page,grid,offlineAdmin);
         page.addView(grid, new LinearLayout.LayoutParams(-1,0,1));
+        if(customer && Mode.KIOSK && checkout!=null) {
+            if(canteen!=null) canteen.close();
+            canteen=new CanteenPanel(this,checkout); page.addView(canteen.root,new LinearLayout.LayoutParams(-1,0,1));
+            canteen.root.setVisibility(canteenTab ? View.VISIBLE : View.GONE); grid.setVisibility(canteenTab ? View.GONE : View.VISIBLE);
+        }
         if (customer) {
             LinearLayout footer = box(false,INK,0);
             footer.setPadding(u(18),u(14),u(18),u(14));
@@ -356,6 +463,7 @@ public final class Shop extends Activity {
             });
             footer.addView(refundButton,new LinearLayout.LayoutParams(u(145),Math.max(dp(52),u(49))));
             page.addView(footer,-1,-2);
+            customerFooter=footer; footer.setVisibility(canteenTab ? View.GONE : View.VISIBLE);
         }
         meta = text(unitText(), 13, 0xff416372, false);
         if (admin && !offlineAdmin) meta.setOnClickListener(new View.OnClickListener() {
@@ -364,7 +472,14 @@ public final class Shop extends Activity {
         meta.setGravity(Gravity.CENTER);
         meta.setPadding(dp(16),dp(8),dp(16),dp(10));
         if (!customer && !offlineAdmin) page.addView(meta,-1,-2);
-        setContentView(page);
+        if(customer && Mode.KIOSK) {
+            android.widget.FrameLayout frame=new android.widget.FrameLayout(this);
+            frame.addView(page,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            kioskDisplay=new KioskDisplay(this);
+            frame.addView(kioskDisplay,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            kioskDisplay.setVisibility(canteenTab ? View.GONE : View.VISIBLE);
+            setContentView(frame);
+        } else setContentView(page);
         grid.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob) {
                 if (b-t != ob-ot || r-l != or-ol) grid.post(new Runnable() {
@@ -372,6 +487,21 @@ public final class Shop extends Activity {
                 });
             }
         });
+    }
+    private boolean switchTab(boolean student) {
+        if(canteenTab==student) return true;
+        if(choosing || ReadProbe.transactionBusy() || (checkout!=null && checkout.busy()) || (canteen!=null && canteen.loading()) || (sale!=null && sale.pending())) {
+            android.widget.Toast.makeText(this,"Vui lòng chờ giao dịch hiện tại kết thúc.",1).show(); return false;
+        }
+        canteenTab=student;
+        kioskTouch();
+        if(kioskDisplay!=null) { kioskDisplay.wake(); kioskDisplay.setVisibility(student ? View.GONE : View.VISIBLE); }
+        if(!student && canteen!=null) canteen.logout("");
+        grid.setVisibility(student ? View.GONE : View.VISIBLE);
+        if(canteen!=null) canteen.root.setVisibility(student ? View.VISIBLE : View.GONE);
+        if(student && canteen!=null) canteen.focusCard();
+        if(customerFooter!=null) customerFooter.setVisibility(student ? View.GONE : View.VISIBLE);
+        return true;
     }
     private boolean fitTiles() {
         int columns = Math.max(1,grid.getNumColumns());
@@ -423,10 +553,10 @@ public final class Shop extends Activity {
         final BigDecimal amount = ReadProbe.visibleBalance(opened);
         final tcn.protocol.BoardPrices board = ReadProbe.sync;
         if (!ReadProbe.canRefund(board,amount,opened,false)) return;
+        choosing=true;
         final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
             .setTitle("Hoàn toàn bộ số dư?")
-            .setMessage(amount.toPlainString()+" đơn vị  •  "+estimate(amount)+
-                    "\n\nVui lòng chờ tiền ra và không bấm thêm trên bàn phím.")
+            .setMessage(displayMoney(amount)+"\n\nVui lòng nhận tiền ở cửa trả tiền.")
             .setNegativeButton("Quay lại",null)
             .setPositiveButton("Xác nhận hoàn",new android.content.DialogInterface.OnClickListener() {
                 public void onClick(android.content.DialogInterface d,int which) {
@@ -436,18 +566,36 @@ public final class Shop extends Activity {
                                 android.widget.Toast.LENGTH_LONG).show();
                 }
             }).show();
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { public void onDismiss(android.content.DialogInterface d) { choosing=false; kioskTouch(); } });
         main.postDelayed(new Runnable() {
             public void run() { if (dialog.isShowing()) dialog.dismiss(); }
         },15000);
     }
     private void confirmChoice(final Item item) {
+        if(Mode.KIOSK && checkout!=null) {
+            if(choosing || checkout.busy() || ReadProbe.paymentBusy() || !sellable(item) || (sale!=null && sale.pending())) return;
+            choosing=true;
+            android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+                .setTitle(productName(item.slot)+" · "+displayMoney(item.price))
+                .setItems(new String[]{"Thanh toán QR ngân hàng","Thanh toán tiền mặt"},new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d,int which) {
+                        choosing=false;
+                        if(which==0) checkout.qr(item); else cashChoice(item);
+                    }
+                }).setNegativeButton("Quay lại",null).create();
+            dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { public void onDismiss(android.content.DialogInterface d) { choosing=false; }});
+            dialog.show(); return;
+        }
+        cashChoice(item);
+    }
+    private void cashChoice(final Item item) {
         final tcn.protocol.BoardPrices session = ReadProbe.sync;
         if (session == null || !known(item)) return;
         final int price = CommonMachine.encode(item.price.toPlainString());
         if (!canSelect(item.slot,price)) return;
+        choosing=true;
         final long opened = SystemClock.elapsedRealtime();
-        final String detail = item.price.toPlainString() + " đơn vị  •  " + estimate(item.price)
-                + "\n\nNếu đủ tiền, máy có thể xuất hàng ngay khi bạn xác nhận. Không bấm thêm trên bàn phím.";
+        final String detail = displayMoney(item.price)+"\n\nĐưa tiền vào máy sau khi xác nhận. Máy sẽ giao hàng khi nhận đủ tiền.";
         final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
             .setTitle(productName(item.slot))
             .setMessage(detail)
@@ -465,7 +613,7 @@ public final class Shop extends Activity {
             public void run() { if (dialog.isShowing()) dialog.dismiss(); }
         };
         dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
-            public void onDismiss(android.content.DialogInterface ignored) { main.removeCallbacks(timeout); }
+            public void onDismiss(android.content.DialogInterface ignored) { choosing=false; kioskTouch(); main.removeCallbacks(timeout); }
         });
         main.postDelayed(timeout,20000);
     }
@@ -573,6 +721,7 @@ public final class Shop extends Activity {
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             long now = SystemClock.elapsedRealtime();
+            if(canteen!=null) canteen.tick(now);
             if (admin && now >= adminUntil) {
                 exitAdmin();
                 return;
@@ -604,7 +753,7 @@ public final class Shop extends Activity {
             String amount = raw == null ? "Số dư  —" : "Số dư  " + raw.toPlainString() + "\n" + estimate(raw);
             if (customer) amount = raw==null ? "—" : displayMoney(raw);
             if (!amount.contentEquals(balance.getText())) balance.setText(amount);
-            String message = Mode.SYNC ? "Chạm để chọn sản phẩm hoặc nhập số khay trên bàn phím"
+            String message = Mode.KIOSK ? "Chọn sản phẩm và thanh toán QR hoặc tiền mặt" : Mode.SYNC ? "Chạm để chọn sản phẩm hoặc nhập số khay trên bàn phím"
                     : "Nhập số khay trên bàn phím của máy";
             if (Mode.SYNC && !preview && !priceTest) {
                 tcn.protocol.BoardPrices sync = ReadProbe.sync;
@@ -618,7 +767,7 @@ public final class Shop extends Activity {
                 if (!enabled() && ReadProbe.priceStatus.isEmpty()) message = "Chỉ đọc • Chưa xác nhận cấu hình máy";
             }
             if (s != null) message = label(s.state) + (slot > 0 ? "  ·  " + productName(slot) : "")
-                    + (s.price == null ? "" : "  ·  " + s.price.toPlainString() + " đơn vị");
+                    + (s.price == null ? "" : "  ·  " + displayMoney(s.price));
             if (s != null && s.state == KeypadSales.State.SOLD) message += "  ·  Vui lòng nhận hàng";
             if (priceTest) message = lastPrice.isEmpty() ? "Chờ bo báo giá  •  Không mua hàng" : lastPrice;
             if (refundButton != null) {
@@ -633,6 +782,14 @@ public final class Shop extends Activity {
             if (!ReadProbe.listening) message = new CommonMachine(android.os.Build.MODEL).port == 0
                     ? "Chưa hỗ trợ cổng UART của máy này" : "Chưa kết nối bo mạch. Vui lòng chờ.";
             if (storageError) message = "Lỗi lưu giao dịch. Vui lòng liên hệ nhân viên.";
+            if(customer && Mode.KIOSK) {
+                if(!ReadProbe.listening || !enabled()) message="Máy đang kết nối. Vui lòng chờ.";
+                else if(ReadProbe.cashless!=null && ReadProbe.cashless.state()==tcn.protocol.CashlessSession.State.LOCKED)
+                    message="Máy cần nhân viên kiểm tra trước khi tiếp tục.";
+                else if(ReadProbe.paymentBusy()) message="Đang xử lý giao dịch. Vui lòng chờ.";
+                else if(s==null) message=canteenTab ? "Căn tin số · Thanh toán bằng tài khoản học sinh" : "Chọn sản phẩm và thanh toán QR hoặc tiền mặt";
+                if(storageError) message="Máy cần nhân viên kiểm tra. Vui lòng liên hệ hỗ trợ.";
+            }
             if (preview) message = "Dữ liệu mẫu  •  Không nạp tiền hoặc bấm phím";
             if (admin) {
                 if (offlineAdmin) message = "Ngoại tuyến  •  Không kết nối bo mạch";
@@ -641,11 +798,47 @@ public final class Shop extends Activity {
                 panel.refresh(now);
             }
             if (!message.contentEquals(status.getText())) status.setText(message);
+            if(kioskDisplay!=null) {
+                try {
+                    org.json.JSONObject ads=Advertising.config(Shop.this);
+                    if(ads.optBoolean("enabled",true) && canteenTab && canteen!=null && !canteen.loggedIn() && !canteen.loading() &&
+                            now-lastKioskTouch>=ads.optInt("idleSeconds",60)*1000L) {
+                        long touched=lastKioskTouch;
+                        if(switchTab(false)) lastKioskTouch=touched;
+                    }
+                    boolean busy=admin || choosing || canteenTab || ReadProbe.paymentBusy() || storageError ||
+                        (checkout!=null && checkout.busy()) || (sale!=null && (sale.pending() || sale.state==KeypadSales.State.REVIEW)) ||
+                        getSharedPreferences("refund",0).getBoolean("pending",false);
+                    boolean adBlocked=admin || choosing || canteenTab || storageError || ReadProbe.transactionBusy() ||
+                        ReadProbe.outstandingCash() || getSharedPreferences("checkout-hardware",0).getBoolean("held",false) ||
+                        (checkout!=null && checkout.busy()) || (sale!=null && (sale.pending() || sale.state==KeypadSales.State.REVIEW)) ||
+                        getSharedPreferences("refund",0).getBoolean("pending",false);
+                    catalogBlocked=busy || adBlocked;
+                    org.json.JSONArray products=new org.json.JSONArray();
+                    if(visible.isEmpty()) SlotCatalog.preview(products);
+                    for(Item item:visible) products.put(new org.json.JSONObject().put("slot",item.slot)
+                        .put("name",SlotCatalog.name(item.slot,item.name.isEmpty()?"Sản phẩm "+number(item.slot):item.name))
+                        .put("image",SlotCatalog.picture(item.slot))
+                        .put("waiting",!SlotCatalog.ready(item.slot,machine))
+                        .put("price",item.price==null || dong(item.price)==null?org.json.JSONObject.NULL:dong(item.price))
+                        .put("stock",item.quantity<0?org.json.JSONObject.NULL:Integer.valueOf(item.quantity))
+                        .put("available",sellable(item)));
+                    org.json.JSONObject state=new org.json.JSONObject().put("products",products).put("busy",busy).put("adBlocked",adBlocked)
+                        .put("balance",raw==null || dong(raw)==null?org.json.JSONObject.NULL:dong(raw)).put("status",message)
+                        .put("refund",refundButton!=null && refundButton.getVisibility()==View.VISIBLE && refundButton.isEnabled());
+                    // Board discovery blocks purchasing, but must not block the advertising screen.
+                    boolean idle=!adBlocked && now-lastKioskTouch>=ads.optInt("idleSeconds",60)*1000L;
+                    if(adBlocked && !canteenTab || canteen!=null && (canteen.loading() || canteen.loggedIn())) lastKioskTouch=now;
+                    kioskDisplay.update(state,idle && ads.optBoolean("enabled",true));
+                } catch(Exception e) { android.util.Log.w("KidoDisplay","Unable to refresh storefront",e); }
+            }
             main.postDelayed(this, 250);
         }
     };
     @Override protected void onResume() {
         super.onResume();
+        kioskTouch();
+        if(Mode.KIOSK && !offlineAdmin && checkout==null) { checkout=new CheckoutFlow(this); canteenTab=false; render(); }
         if (!preview) {
             active = true;
             startService(new android.content.Intent(this, ReadProbe.class).putExtra("shop",true));
@@ -653,6 +846,10 @@ public final class Shop extends Activity {
         refresh.run();
     }
     @Override protected void onPause() {
+        if(cardPrompt!=null) { cardPrompt.dismiss(); cardPrompt=null; }
+        if(kioskDisplay!=null) { ((ViewGroup)kioskDisplay.getParent()).removeView(kioskDisplay); kioskDisplay.dispose(); kioskDisplay=null; }
+        if(canteen!=null) { canteen.close(); canteen=null; }
+        if(checkout!=null) { checkout.dispose(); checkout=null; }
         active = false;
         main.removeCallbacks(refresh);
         super.onPause();

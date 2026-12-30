@@ -2,6 +2,18 @@
 
 Áp dụng cho firmware 17111.8, 49 khay, Android API 17. Bản `vn.tcn.vending.pricesync` dùng chung mã giao diện và nhật ký với ứng dụng bán hàng bằng bàn phím. Mỗi gói có dữ liệu riêng. Bản này không tự khởi động cùng máy và không sửa cơ sở dữ liệu của app gốc.
 
+## TCN Universal 1.9.1 tự mở trên INBOX310
+
+Bản `-Kiosk` tạo `build/tcn-universal-kiosk.apk` với tên gói `vn.tcn.vending.universal`. Trong lần cài đầu, mở biểu tượng **TCN Universal** một lần để Android cho phép nhận `BOOT_COMPLETED`. Khi bật máy, ứng dụng mở thẳng màn hình **Chọn sản phẩm**. Cả biểu tượng và trình nhận sự kiện khởi động đều chỉ mở chế độ khách.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/android-vending/passive/build.ps1 -Kiosk
+```
+
+Build dùng NDK r23c. Trên INBOX310, riêng bản kiosk cấu hình cổng Android `/dev/ttymxc1` ở 38400 8N1 sau khi mở độc quyền và đọc lại cấu hình trước khi gửi truy vấn nhận diện bo. Các bản kiểm tra chỉ đọc không cấu hình cổng.
+
+Gói kiosk lưu dữ liệu riêng. Kiểm tra lịch sử giao dịch, PIN và hệ số tiền trước khi chuyển máy có dữ liệu từ PriceSync. Chỉ để một ứng dụng bán hàng sử dụng UART. Không chạy `tools/inbox94-prices.ps1` trong phiên kiosk vì script đó mở gói thử nghiệm và khởi động lại app gốc khi thoát.
+
 ## Nhật ký cửa từ TCN Universal 1.9
 
 Mở **Quản trị máy → Cửa máy** để xem 100 sự kiện gần nhất trong 2.000 bản ghi lưu trên máy. Chỉ ghi khi TCN Universal đang đọc UART. Phiên ngoại tuyến chỉ xem dữ liệu đã lưu. Không nhập lại lịch sử từ app gốc.

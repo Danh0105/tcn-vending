@@ -24,17 +24,44 @@ import tcn.protocol.Frame;
 import tcn.protocol.KeypadSales;
 import tcn.protocol.Response;
 import tcn.protocol.StreamingParser;
+import tcn.protocol.CashlessSession;
 
 public final class ReadProbe extends IntentService {
     private static final String TAG = "TcnUartRead";
+    private BoardSync boardSync;
     static { System.loadLibrary("inputonly"); }
     private static native int openInput(int port);
     private static native boolean queryInfo(int fd, boolean slots);
     private static native int readInput(int fd, byte[] bytes);
     private static native void closeInput(int fd);
+    static native boolean stockCommand(int fd,int slot,int value);
     private static native boolean priceCommand(int fd, int slot, int value);
     private static native boolean selectSlot(int fd, int slot);
     private static native boolean refundCommand(int fd, boolean cancel);
+    private static native boolean paymentCommand(int fd, int command, int slot, int price);
+    static volatile CashlessSession cashless;
+    private static volatile boolean recoveringPayments;
+    static boolean paymentBusy() { CashlessSession c=cashless; return recoveringPayments || c!=null && c.held(); }
+    static boolean transactionBusy() { CashlessSession c=cashless; return c!=null && c.held(); }
+    static boolean reservePayment(android.content.Context context,String id) {
+        BoardPrices board=sync; CashlessSession c=cashless;
+        if(board==null || c==null || recoveringPayments || !Shop.active || Shop.admin || Shop.storageError) return false;
+        synchronized(board) {
+            long now=SystemClock.elapsedRealtime();
+            if(board!=sync || !board.refundFree(now) || (Shop.sale!=null && Shop.sale.pending())) return false;
+            BigDecimal amount=visibleBalance(now);
+            if(amount==null || amount.signum()!=0 || !c.owns(id) && c.held()) return false;
+            if(!context.getSharedPreferences("checkout-hardware",0).edit().putBoolean("held",true).commit()) return false;
+            return c.reserve(id,now);
+        }
+    }
+    static boolean paidVend(android.content.Context context,String id,String job,int slot,int price) {
+        CashlessSession c=cashless;
+        if(c==null || !Shop.active || Shop.storageError || !job.startsWith(id+"/")) return false;
+        PaymentLedger db=new PaymentLedger(context);
+        try { return db.matches(job,slot,price) && c.vend(id,job,slot,price,SystemClock.elapsedRealtime()); }
+        finally { db.close(); }
+    }
     private static volatile ManualRefund refund;
     static String refundMessage(long now) {
         BoardPrices b = sync;
@@ -82,6 +109,7 @@ public final class ReadProbe extends IntentService {
         return listening && r != null && now - r.time <= 45000 ? r.value : null;
     }
     private static volatile Reading latest;
+    static boolean outstandingCash() { Reading r=latest; return r!=null && r.value.signum()>0; }
     private static volatile String saleMessage = "";
     private static final class Reading {
         final BigDecimal value;
@@ -169,11 +197,16 @@ public final class ReadProbe extends IntentService {
         ActivityManager am = (ActivityManager)getSystemService(ACTIVITY_SERVICE);
         List<ActivityManager.RunningAppProcessInfo> processes = am.getRunningAppProcesses();
         if (processes == null) return true;
-        for (ActivityManager.RunningAppProcessInfo p : processes)
+        for (ActivityManager.RunningAppProcessInfo p : processes) {
+            if (getPackageName().equals(p.processName)) continue;
             if (p.processName.startsWith("com.tcn.vending") ||
+                    p.processName.equals("vn.tcn.vending") ||
                     p.processName.equals("vn.tcn.vending.price03") ||
                     p.processName.equals("vn.tcn.vending.cancelprobe") ||
-                    p.processName.equals(Mode.SYNC ? "vn.tcn.vending.uartread" : "vn.tcn.vending.pricesync")) return true;
+                    p.processName.equals("vn.tcn.vending.universal") ||
+                    p.processName.equals("vn.tcn.vending.uartread") ||
+                    p.processName.equals("vn.tcn.vending.pricesync")) return true;
+        }
         return false;
     }
 
@@ -190,7 +223,12 @@ public final class ReadProbe extends IntentService {
             return;
         }
         // A new connection always starts with reads. Never replay an interrupted edit.
+        if (Mode.KIOSK && !Shop.priceTest) {
+            try { boardSync = new BoardSync(this); }
+            catch (Exception e) { Log.e("TcnBoardSync","Cannot start board reporting",e); }
+        }
         int delay = 2000;
+        try {
         while (Shop.active && !stockRunning()) {
             long openedAt = SystemClock.elapsedRealtime();
             runSession(intent,true);
@@ -200,31 +238,56 @@ public final class ReadProbe extends IntentService {
             for (int waited = 0; Shop.active && waited < delay; waited += 200) SystemClock.sleep(200);
             delay = Math.min(10000,delay * 2);
         }
+        } finally { if (boardSync != null) { boardSync.close(); boardSync=null; } }
     }
 
     private void runSession(Intent intent, final boolean shop) {
+        if (boardSync != null) boardSync.reset();
         final boolean prices = shop && Shop.priceTest;
         Shop.load(this);
         final Journal journal = new Journal(this, prices);
+        final PaymentLedger payments = new PaymentLedger(this);
         Shop.sale = null;
         Shop.storageError = false;
         try { journal.recover(); }
         catch (android.database.SQLException problem) {
             Shop.storageError = true;
             journal.close();
+            payments.close();
             Log.e(TAG, "Journal unavailable", problem);
             return;
         }
         KeypadSales sales = new KeypadSales(new KeypadSales.Sink() {
             @Override public void save(KeypadSales.Sale sale) {
                 journal.save(sale);
+                if (boardSync != null) boardSync.sale(sale);
+                if(sale.state==KeypadSales.State.SOLD && (Shop.sale==null || !sale.id.equals(Shop.sale.id) || Shop.sale.state!=KeypadSales.State.SOLD)) Shop.consume(sale.slot);
                 Shop.sale = sale;
             }
         });
         final CommonMachine machine = new CommonMachine(android.os.Build.MODEL);
-        if (machine.port == 0) { journal.close(); priceStatus = "Chưa hỗ trợ cổng UART của máy này"; return; }
+        if (machine.port == 0) { journal.close(); payments.close(); priceStatus = "Chưa hỗ trợ cổng UART của máy này"; return; }
         final int fd = openInput(machine.port);
-        if (fd < 0) { journal.close(); Log.e(TAG, "Open/config check failed " + fd); return; }
+        if (fd < 0) { journal.close(); payments.close(); Log.e(TAG, "Open/config check failed " + fd); return; }
+        final CashlessSession external = new CashlessSession(new CashlessSession.Port() {
+            public boolean send(int command,int slot,int price) {
+                return Mode.KIOSK && Shop.active && !Shop.admin && machine.supported() && !stockRunning()
+                    && paymentCommand(fd,command,slot,price);
+            }
+            public boolean recordAttempt(String job) { return payments.attempt(job); }
+            public void result(String job,boolean delivered) {
+                payments.result(job,delivered);
+                if(delivered) {
+                    android.database.Cursor row=payments.getReadableDatabase().rawQuery("SELECT slot FROM jobs WHERE id=?",new String[]{job});
+                    try { if(row.moveToFirst()) Shop.consume(row.getInt(0)); } finally { row.close(); }
+                }
+            }
+        });
+        if(Mode.KIOSK) cashless=external;
+        final boolean recoverCash=Mode.KIOSK;
+        recoveringPayments=recoverCash;
+        long restoreAt=SystemClock.elapsedRealtime()+(getSharedPreferences("checkout-hardware",0).getBoolean("held",false) ? 60000 : 0);
+        boolean recoveryStarted=false;
         DoorLog doors = new DoorLog(this,prices);
         int bytes = 0, frames = 0, balances = 0;
         StreamingParser parser = new StreamingParser();
@@ -245,7 +308,7 @@ public final class ReadProbe extends IntentService {
                 }
                 public boolean send(int slot, int price) {
                     if (!machine.supported() || !Shop.active || stockRunning() ||
-                            (price > 0 && (!Shop.admin || !Shop.enabled()))) return false;
+                            (price > 0 && !(Mode.KIOSK && boardSync!=null ? boardSync.catalog.priceAllowed(machine,slot,price) : Shop.admin && Shop.enabled()))) return false;
                     if (price > 0) Log.i("TcnSync","Write slot=" + slot + " price=" + CommonMachine.decode(price).toPlainString());
                     return priceCommand(fd,slot,price);
                 }
@@ -262,12 +325,14 @@ public final class ReadProbe extends IntentService {
         latest = null;
         saleMessage = "";
         listening = true;
+        if (boardSync != null) boardSync.opened();
         try {
             Log.i(TAG, Mode.SYNC ? "Opened price sync 38400 8N1" : "Opened read only 38400 8N1");
             if (prices) Log.i("TcnPrice", "BEGIN input only");
             byte[] buffer = new byte[256];
             long lastByte = start;
             long queryAt = start + 1200;
+            long balanceAt=start+1000;
             boolean needSlots = true;
             int loggedRounds = 0;
             while (shop ? Shop.active : (SystemClock.elapsedRealtime() - start < (extended ? 300000 : 80000)
@@ -283,8 +348,9 @@ public final class ReadProbe extends IntentService {
                     if (discover && parser.hasPartialFrame() && now - lastByte >= 1500) {
                         parser = new StreamingParser();
                         if (sync != null) sync.fault(now);
+                        external.fault(now);
                     }
-                    if (discover && !machine.conflict() && !parser.hasPartialFrame() &&
+                    if (discover && !external.held() && !machine.conflict() && !parser.hasPartialFrame() &&
                             (current == null || !current.pending()) && now >= queryAt && Shop.active) {
                         if (sync == null || needSlots) {
                             boolean inventory = sync != null;
@@ -295,7 +361,26 @@ public final class ReadProbe extends IntentService {
                     }
                     if (sync != null) {
                         if (parser.hasPartialFrame() || needSlots || !machine.supported()) continue;
+                        if(recoverCash && !recoveryStarted && now>=restoreAt && sync.refundFree(now)) {
+                            external.reserve("recovery",now); external.release("recovery",now); recoveryStarted=true;
+                        }
+                        if(external.held()) {
+                            external.tick(now);
+                            if(!external.held()) {
+                                recoveringPayments=false;
+                                if(!getSharedPreferences("checkout-hardware",0).edit().putBoolean("held",false).commit()) Shop.storageError=true;
+                            }
+                            continue;
+                        }
+                        if(Mode.KIOSK && now>=balanceAt && sync.refundFree(now)) {
+                            if(!paymentCommand(fd,CashlessSession.BALANCE,0,0)) break;
+                            balanceAt=now+3000;
+                        }
                         if (serviceRefund(fd,sync,now)) continue;
+                        if(Mode.KIOSK && boardSync!=null && sync.refundFree(now) &&
+                            (current==null || !current.pending()) && boardSync.catalog.service(machine,sync,fd,now)) {
+                            needSlots=true; queryAt=now+1000; continue;
+                        }
                         sync.tick(now,current != null && current.pending());
                         if (sync.stopped()) break;
                         if (sync.rounds() != loggedRounds) {
@@ -310,9 +395,10 @@ public final class ReadProbe extends IntentService {
                 bytes += n;
                 long rejected = parser.rejectedFrames();
                 List<Frame> batch = parser.feed(Arrays.copyOf(buffer,n));
-                if (sync != null && parser.rejectedFrames() != rejected) sync.fault(SystemClock.elapsedRealtime());
+                if (sync != null && parser.rejectedFrames() != rejected) { sync.fault(SystemClock.elapsedRealtime()); external.fault(SystemClock.elapsedRealtime()); }
                 for (Frame frame : batch) {
                     Response r = Response.decode(frame);
+                    if (boardSync != null) boardSync.receive(r,SystemClock.elapsedRealtime());
                     doors.receive(r,SystemClock.elapsedRealtime());
                     if (discover) {
                         machine.observe(r);
@@ -331,12 +417,14 @@ public final class ReadProbe extends IntentService {
                                 board.attachRefund(refund);
                             }
                             sync = board;
+                            if (boardSync != null) boardSync.prices(board);
                             queryAt = SystemClock.elapsedRealtime() + 300;
                             priceStatus = machine.supported() ? "" : "Firmware chưa kiểm chứng • Chỉ đọc";
                             Log.i("TcnSync",machine.path + " firmware=" + machine.firmware() + " slots=" + machine.slots());
                         }
                     }
                     if (sync != null) sync.receive(r,SystemClock.elapsedRealtime());
+                    if(external.held()) external.receive(r,SystemClock.elapsedRealtime());
                     frames++;
                     if (prices && r.kind != Response.Kind.SLOT_INFO && r.kind != Response.Kind.SELECTED) {
                         boolean priceReply = ("35".equals(r.code) || "36".equals(r.code)) && "74".equals(r.field(1));
@@ -344,7 +432,7 @@ public final class ReadProbe extends IntentService {
                                 : r.kind == Response.Kind.MACHINE_STATE ? " subtype=" + r.machineStateSubtype() : ""));
                     }
                     if (r.kind == Response.Kind.SLOT_INFO || r.kind == Response.Kind.SELECTED) Shop.update(r);
-                    if (!prices) sales.receive(r, SystemClock.elapsedRealtime());
+                    if (!prices && !external.held()) sales.receive(r, SystemClock.elapsedRealtime());
                     if (r.kind == Response.Kind.SELECTED || r.kind == Response.Kind.CANCEL_PAYMENT
                             || r.kind == Response.Kind.CASH_RESULT || r.kind == Response.Kind.SLOT_FAULT
                             || r.kind == Response.Kind.REFUND || r.kind == Response.Kind.OFFLINE_SELECTION
@@ -373,15 +461,20 @@ public final class ReadProbe extends IntentService {
             Shop.storageError = true;
             Log.e(TAG, "Journal write failed", problem);
         } finally {
+            try { external.fault(SystemClock.elapsedRealtime()); }
+            catch(android.database.SQLException problem) { Shop.storageError=true; Log.e(TAG,"Payment journal unavailable",problem); }
+            if(cashless==external) cashless=null;
+            recoveringPayments=false;
             sync = null;
             refund = null;
             if (Mode.SYNC) Shop.resetBoard();
             closeInput(fd);
             listening = false;
+            if (boardSync != null) boardSync.disconnected();
             doors.endSession();
             try { sales.close(SystemClock.elapsedRealtime()); }
             catch (android.database.SQLException problem) { Shop.storageError = true; }
-            finally { journal.close(); }
+            finally { journal.close(); payments.close(); }
             Log.i(TAG, "Closed bytes=" + bytes + " frames=" + frames + " balances=" + balances
                     + " rejected=" + parser.rejectedFrames() + " elapsedMs=" + (SystemClock.elapsedRealtime() - start));
         }

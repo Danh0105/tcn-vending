@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vn.tcn.vending.readertest"
+    android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="17" android:targetSdkVersion="25"/>
+    <application android:label="KIDO · Thử thẻ" android:allowBackup="false">
+        <activity android:name="vn.tcn.vending.uartread.ReaderTest" android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation"
+            android:theme="@android:style/Theme.Holo.NoActionBar.Fullscreen"
+            android:excludeFromRecents="true" android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

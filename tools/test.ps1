@@ -22,6 +22,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Keypad sales tests failed.' }
     & java -cp 'build/tcn-protocol.jar;build/tcn-simulator.jar;build/tests' tcn.tests.BoardPricesTests
     if ($LASTEXITCODE -ne 0) { throw 'Board price tests failed.' }
+    & java -cp 'build/tcn-protocol.jar;build/tcn-simulator.jar;build/tests' tcn.tests.BoardObservationsTests
+    if ($LASTEXITCODE -ne 0) { throw 'Board observation tests failed.' }
+    & java -cp 'build/tcn-protocol.jar;build/tcn-simulator.jar;build/tests' tcn.tests.CheckoutTests
+    if ($LASTEXITCODE -ne 0) { throw 'Checkout tests failed.' }
     & java -cp 'build/tcn-protocol.jar;build/tcn-simulator.jar;build/tests' tcn.tests.CashAcceptanceTests
     if ($LASTEXITCODE -ne 0) { throw 'Cash acceptance tests failed.' }
     & java -cp 'build/tcn-protocol.jar;build/tcn-simulator.jar;build/tests' tcn.tests.BillInfoDiagnosticsTests

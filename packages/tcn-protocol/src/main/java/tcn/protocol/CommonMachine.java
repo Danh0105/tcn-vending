@@ -36,6 +36,7 @@ public final class CommonMachine {
     public boolean conflict() { return conflict; }
     public int slots() { return count; }
     public String firmware() { return firmware; }
+    public String boardId() { return boardId; }
     public String preferenceKey() {
         if (!ready()) throw new IllegalStateException("Board not identified");
         return port + "/" + firmware + "/" + count + "/" + boardId;
